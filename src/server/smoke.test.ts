@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { samplePuzzle } from '../shared/puzzle.ts';
+import { generate, samplePuzzle } from '../shared/puzzle.ts';
 import { createApp } from './app.ts';
 
 await test(
@@ -110,6 +110,7 @@ await test(
     );
     const src = script.getAttribute('src');
     assert.ok(src);
+    const daily = generate(new Date().toISOString().slice(0, 10));
     await import(new URL(src.replace(/^\//, ''), entry).href);
 
     async function find<T extends Element>(selector: string): Promise<T> {
@@ -123,33 +124,74 @@ await test(
 
     const start = await find<HTMLButtonElement>('.action');
     assert.equal(start.textContent, 'Start trail');
-    assert.match(document.body.textContent ?? '', /Today’s target: 29/);
+    assert.equal(document.querySelector('time')?.textContent, daily.date);
+    assert.match(
+      document.body.textContent ?? '',
+      new RegExp(`Today’s target: ${daily.target}`)
+    );
     start.click();
 
     const board = await find<HTMLElement>('.board');
     assert.equal(board.querySelectorAll('button').length, 25);
+    assert.deepEqual(
+      Array.from(board.querySelectorAll('.cell span'), (cell) =>
+        Number(cell.textContent)
+      ),
+      daily.grid.flat()
+    );
     assert.equal(document.querySelector('h2')?.textContent, 'Plot your trail');
+    assert.equal(
+      document.querySelector('strong')?.textContent,
+      String(daily.target)
+    );
     const firstCell = board.querySelector('button');
     assert.ok(firstCell);
     firstCell.click();
     await find('.cell[aria-pressed="true"]');
-    assert.equal(document.querySelector('output')?.textContent, 'Trail sum: 1');
+    const [first, second, third] = daily.grid[0]!;
+    assert.equal(
+      document.querySelector('output')?.textContent,
+      `Trail sum: ${first}`
+    );
 
     const nextCell = board.querySelector('[data-cell="0,1"]');
     assert.ok(nextCell);
+    const thirdCell = board.querySelector('[data-cell="0,2"]');
+    assert.ok(thirdCell);
+    [firstCell, nextCell, thirdCell].forEach((cell, index) => {
+      cell.getBoundingClientRect = () =>
+        new dom.window.DOMRect(index * 44, 0, 40, 40);
+    });
     let captured: number | undefined;
     board.setPointerCapture = (pointerId) => {
       captured = pointerId;
     };
-    document.elementFromPoint = () => nextCell;
     const { PointerEvent } = dom.window;
-    const pointer = { bubbles: true, pointerId: 1 };
+    const pointer = { bubbles: true, pointerId: 1, clientX: 20, clientY: 20 };
     firstCell.dispatchEvent(new PointerEvent('pointerdown', pointer));
     assert.equal(captured, pointer.pointerId);
-    board.dispatchEvent(new PointerEvent('pointermove', pointer));
-    board.dispatchEvent(new PointerEvent('pointerup', pointer));
+    const adjacent = { ...pointer, clientX: 64 };
+    board.dispatchEvent(new PointerEvent('pointermove', adjacent));
+    board.dispatchEvent(new PointerEvent('pointerup', adjacent));
     await find('[data-cell="0,1"][aria-pressed="true"]');
-    assert.equal(document.querySelector('output')?.textContent, 'Trail sum: 6');
+    assert.equal(
+      document.querySelector('output')?.textContent,
+      `Trail sum: ${first! + second!}`
+    );
+
+    firstCell.dispatchEvent(new PointerEvent('pointerdown', pointer));
+    board.dispatchEvent(
+      new PointerEvent('pointermove', { ...pointer, clientX: 108 })
+    );
+    board.dispatchEvent(
+      new PointerEvent('pointerup', { ...pointer, clientX: 108 })
+    );
+    await find('[data-cell="0,2"][aria-pressed="true"]');
+    assert.equal(nextCell.getAttribute('aria-pressed'), 'true');
+    assert.equal(
+      document.querySelector('output')?.textContent,
+      `Trail sum: ${first! + second! + third!}`
+    );
 
     const preview = await find<HTMLButtonElement>('.action');
     assert.equal(preview.textContent, 'Preview result');
