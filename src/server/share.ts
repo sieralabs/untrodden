@@ -43,7 +43,11 @@ export function createShare({
         `I cleared the UNTRODDEN trail for ${date}!\n\n` +
         `Rarity: ${result.rarityScore} · Trail streak: ${result.streak} days`,
     });
-    await store.hSet(redisKeys.shares(postId), { [comment.id]: userId });
+    try {
+      await store.hSet(redisKeys.shares(postId), { [comment.id]: userId });
+    } catch {
+      console.warn('Published a trail reply but could not index it.');
+    }
     return context.json({ commentId: comment.id, url: comment.url }, 201);
   });
 }

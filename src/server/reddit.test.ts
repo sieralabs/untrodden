@@ -366,6 +366,30 @@ await test('share replies as the player using their stored result rather than re
   assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), [shareId]);
 });
 
+await test('an index write failure does not report a published reply as failed', async (testContext) => {
+  const { store, post } = postFixture();
+  await post();
+  await store.set(
+    redisKeys.user(date, userId),
+    JSON.stringify({ rarityScore: 42, streak: 3 })
+  );
+  store.hSet = async () => {
+    throw new Error('Redis unavailable');
+  };
+  testContext.mock.method(console, 'warn', () => {});
+  const url = 'https://www.reddit.com/comments/trail/title/share/';
+  const submitComment = mock.fn(async () => ({ id: shareId, url }) as const);
+  const app = createShare({
+    store,
+    client: { submitComment },
+    getContext: () => ({ postId, userId }),
+  });
+  const response = await postJson(app, '/share');
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { commentId: shareId, url });
+  assert.equal(submitComment.mock.callCount(), 1);
+});
+
 await test('share refuses anonymous users, unknown posts and players without their own lock', async () => {
   const { store, post } = postFixture();
   await post();
