@@ -27,6 +27,7 @@ export type LockResult = {
 export type DailyRun = {
   elapsedMs: number | null;
   hinted: boolean;
+  hintPath?: string;
   result: LockResult | null;
 };
 

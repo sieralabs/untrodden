@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { generate } from '../shared/puzzle.ts';
+import { generate, pathKey } from '../shared/puzzle.ts';
 import { createApp } from './app.ts';
 import { createGameStore } from './redis.ts';
 import { MemoryRedis } from './test-redis.ts';
@@ -148,11 +148,18 @@ await test(
     let todayRequests = 0;
     let lockRequests = 0;
     let startRequests = 0;
+    let failStart = true;
+    let savedHint = false;
     let statsRequests = 0;
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
     let expiredSubmission = false;
+    let expiredTimer = false;
     let failNextToday = false;
+    let loseTimerConfirmation = false;
+    let readCommittedTimer = false;
+    let signedOut = false;
+    let timerRemoved = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -174,12 +181,35 @@ await test(
           });
         }
         if (url.startsWith('/api/run?date=')) {
-          if (init?.method === 'POST') startRequests++;
+          if (init?.method === 'POST') {
+            startRequests++;
+            if (signedOut)
+              return Response.json(
+                { error: 'Sign in to time your daily trail.' },
+                { status: 401 }
+              );
+            if (expiredTimer)
+              return Response.json(
+                { error: 'The daily puzzle has changed.' },
+                { status: 409 }
+              );
+            if (loseTimerConfirmation)
+              return Response.json({}, { status: 503 });
+            if (failStart) return Response.json({}, { status: 503 });
+          }
           return Response.json({
-            elapsedMs: init?.method === 'POST' ? 0 : null,
-            hinted: false,
+            elapsedMs: init?.method === 'POST' || readCommittedTimer ? 0 : null,
+            hinted: init?.method === 'POST' && savedHint,
+            ...(savedHint ? { hintPath: pathKey(solution.slice(0, 2)) } : {}),
             result: null,
           });
+        }
+        if (url === '/api/hint') {
+          assert.deepEqual(JSON.parse(String(init?.body)), {
+            date: servedDate,
+            path: solution.slice(0, 2),
+          });
+          return Response.json(solution[2]);
         }
         if (url === '/api/lock') {
           lockRequests++;
@@ -188,6 +218,11 @@ await test(
             date: servedDate,
             path: solution,
           });
+          if (timerRemoved)
+            return Response.json(
+              { error: 'Your timer is not ready. Please try again.' },
+              { status: 425 }
+            );
           if (expiredSubmission)
             return Response.json(
               { error: 'The daily puzzle has changed.' },
@@ -228,7 +263,10 @@ await test(
             finishNewStats = resolve;
           });
         }
-        if (url === '/api/archive?before=2026-12-06') return Response.json([]);
+        if (url === '/api/archive?before=2026-12-06')
+          return Response.json(['2026-12-05']);
+        if (url === '/api/archive/2026-12-05')
+          return Response.json({ ...daily, date: '2026-12-05' });
         if (url === '/api/leaderboard?date=2026-12-06')
           return Response.json({ entries: [], ownRank: null });
         throw new Error(`Unexpected request: ${url}`);
@@ -279,6 +317,7 @@ await test(
     );
     assert.equal(cell(0, 0).dataset.awaitingStart, 'true');
     assert.equal(button('Lock trail').disabled, true);
+    assert.equal(button('Hint').disabled, true);
 
     // Invalid starts and diagonals cannot enter the trail.
     cell(2, 2).click();
@@ -292,10 +331,11 @@ await test(
 
     // Coalesced fast pointer input crosses intermediate cells in order.
     const board = document.querySelector<HTMLDivElement>('.board')!;
+    let boardOffset = 0;
     board.querySelectorAll<HTMLButtonElement>('[data-cell]').forEach((item) => {
       const [r, c] = item.dataset.cell!.split(',').map(Number);
       item.getBoundingClientRect = () =>
-        new dom.window.DOMRect(c! * 44, r! * 44, 40, 40);
+        new dom.window.DOMRect(c! * 44, r! * 44 + boardOffset, 40, 40);
     });
     board.setPointerCapture = () => {};
     const pointer = { bubbles: true, pointerId: 1, clientX: 20, clientY: 20 };
@@ -371,7 +411,56 @@ await test(
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     assert.equal(button('Lock trail').disabled, false);
+    button('Lock trail').click();
+    await until(() =>
+      document.body.textContent!.includes('Your time wasn’t recorded')
+    );
+    assert.equal(lockRequests, 0);
+    failStart = false;
+    savedHint = true;
+    const failedStartRequests = startRequests;
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
+
+    cell(0, 0).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', pointer)
+    );
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    await until(() => button('Hint used')?.disabled === true);
+    savedHint = false;
+    boardOffset = 44;
+    const shifted = { ...pointer, clientX: 64, clientY: 64 };
+    board.dispatchEvent(new dom.window.PointerEvent('pointermove', shifted));
+    await until(() => cell(0, 1).getAttribute('aria-pressed') === 'true');
+    board.dispatchEvent(new dom.window.PointerEvent('pointerup', shifted));
+    assert.equal(cell(1, 1).getAttribute('aria-pressed'), 'false');
+    boardOffset = 0;
+    assert.equal(button('Replay hint').disabled, false);
+    button('Replay hint').click();
+    await until(() => cell(solution[2]!.row, solution[2]!.col).dataset.hinted === 'true');
+
+    document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!button('Archive'));
+    button('Archive').click();
+    await until(() => !!document.querySelector('.archive-day'));
+    document.querySelector<HTMLButtonElement>('.archive-day')!.click();
+    await until(() => !!button('Finish practice'));
+    cell(0, 0).click();
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    button('Back to archive').click();
+    await until(() => !!document.querySelector('#archive-title'));
+    document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!button('Play'));
+    button('Play').click();
+    await until(() => !!button('Lock trail'));
+    assert.equal(cell(0, 1).getAttribute('aria-pressed'), 'true');
+    assert.equal(startRequests, failedStartRequests + 1);
+    for (const { row, col } of solution.slice(2)) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
     // A pointer captured before submission must not edit the locked draft.
+    const resumedBoard = document.querySelector<HTMLDivElement>('.board')!;
     cell(4, 4).dispatchEvent(
       new dom.window.PointerEvent('pointerdown', {
         ...pointer,
@@ -381,8 +470,8 @@ await test(
     );
     button('Lock trail').click();
     await until(() => !!button('Locking'));
-    board.dispatchEvent(new dom.window.PointerEvent('pointermove', pointer));
-    board.dispatchEvent(new dom.window.PointerEvent('pointerup', pointer));
+    resumedBoard.dispatchEvent(new dom.window.PointerEvent('pointermove', pointer));
+    resumedBoard.dispatchEvent(new dom.window.PointerEvent('pointerup', pointer));
     button('Locking').click();
     await until(() => !!document.querySelector('[role="alert"]'));
     assert.equal(lockRequests, 1);
@@ -632,13 +721,71 @@ await test(
     assert.ok(document.querySelector('.board'));
     assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
 
-    // The same refusal on a dated post closes it instead of swapping its trail.
-    postData.date = '2026-12-09';
+    // The first move on an expired board follows the same recovery without locking.
+    expiredTimer = true;
+    serverDateOverride = '2026-12-10';
     for (const { row, col } of solution) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
-    serverDateOverride = '2026-12-10';
+    const locksBeforeTimerRollover = lockRequests;
+    button('Lock trail').click();
+    await until(
+      () =>
+        document.querySelector('time')?.getAttribute('datetime') ===
+        '2026-12-10'
+    );
+    assert.equal(lockRequests, locksBeforeTimerRollover);
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+
+    // A lock refusal on a dated post closes it instead of swapping its trail.
+    expiredTimer = false;
+    postData.date = '2026-12-10';
+    signedOut = true;
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Sign in to lock a trail.'));
+    assert.equal(lockRequests, locksBeforeTimerRollover);
+    signedOut = false;
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
+
+    // Cleanup can delete a timer after the client has recorded its start.
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    timerRemoved = true;
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Your timer is not ready.'));
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Your time wasn’t recorded'));
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
+    timerRemoved = false;
+    const startsBeforeResetRetry = startRequests;
+    loseTimerConfirmation = true;
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    button('Lock trail').click();
+    await until(() =>
+      document.body.textContent!.includes('Your time wasn’t recorded')
+    );
+    assert.equal(startRequests, startsBeforeResetRetry + 1);
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
+    assert.equal(
+      document.querySelectorAll('[aria-pressed="true"]').length,
+      solution.length
+    );
+    readCommittedTimer = true;
+    serverDateOverride = '2026-12-11';
     failNextToday = true;
     button('Lock trail').click();
     await until(() => !!button('Try again'));
@@ -648,7 +795,7 @@ await test(
     await until(() => !!document.querySelector('#closed-title'));
     assert.match(
       document.querySelector('#closed-title')?.textContent ?? '',
-      /2026-12-09/
+      /2026-12-10/
     );
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
@@ -657,6 +804,6 @@ await test(
     assert.equal(document.querySelector('.board'), null);
     assert.equal(button('Play'), undefined);
     assert.equal(button('Lock trail'), undefined);
-    assert.equal(lockRequests, 5);
+    assert.equal(lockRequests, 6);
   }
 );

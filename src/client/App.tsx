@@ -3,7 +3,7 @@ import { context } from '@devvit/web/client';
 import { pathKey, validatePath } from '../shared/puzzle.ts';
 import { trailRules } from '../shared/rules.ts';
 import { formatDuration } from '../shared/time.ts';
-import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
+import type { Cell, DailyRun, DayStats, LockResult, Puzzle } from '../shared/types.ts';
 import {
   ApiError,
   getHint,
@@ -24,6 +24,7 @@ import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 type Screen =
   'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
 type PracticeReturn = 'start' | 'result' | 'archive';
+type TimerStart = 'recorded' | 'failed' | 'day_changed' | 'signed_out' | ApiError;
 
 export function App() {
   const postDate =
@@ -32,7 +33,8 @@ export function App() {
       : undefined;
   const [screen, setScreen] = useState<Screen>('start');
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
-  const [path, setPath] = useState<readonly Cell[]>([]);
+  const [dailyPath, setDailyPath] = useState<readonly Cell[]>([]);
+  const [practicePath, setPracticePath] = useState<readonly Cell[]>([]);
   const [result, setResult] = useState<LockResult | null>(null);
   const [stats, setStats] = useState<DayStats | null>(null);
   const [error, setError] = useState('');
@@ -46,12 +48,15 @@ export function App() {
   const [practiceTime, setPracticeTime] = useState(0);
   const [practiceStart, setPracticeStart] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [timerError, setTimerError] = useState('');
   const [hintUsed, setHintUsed] = useState(false);
+  const [hintPath, setHintPath] = useState<string | null>(null);
   const [hint, setHint] = useState<Cell | null>(null);
   const [hintError, setHintError] = useState('');
   const [hinting, setHinting] = useState(false);
   const [rankReturn, setRankReturn] = useState<'start' | 'result'>('start');
-  const startRequest = useRef<Promise<void> | null>(null);
+  const startRequest = useRef<Promise<TimerStart> | null>(null);
+  const startFailed = useRef(false);
   const submitting = useRef(false);
   const statsRequest = useRef(0);
   const archiveRequest = useRef(0);
@@ -106,7 +111,7 @@ export function App() {
         if (!active) return;
         if (run.elapsedMs !== null)
           setStartedAt((previous) => previous ?? Date.now() - run.elapsedMs!);
-        if (run.hinted) setHintUsed(true);
+        rememberHint(run);
         if (run.result) {
           setResult(run.result);
           void refreshStats(dailyDate);
@@ -117,6 +122,11 @@ export function App() {
       active = false;
     };
   }, [dailyDate, postDate]);
+
+  function rememberHint(run: DailyRun) {
+    if (run.hinted) setHintUsed(true);
+    if (run.hintPath !== undefined) setHintPath(run.hintPath);
+  }
 
   async function refreshStats(date: string) {
     const request = ++statsRequest.current;
@@ -149,8 +159,36 @@ export function App() {
     submitting.current = true;
     setLocking(true);
     setError('');
+    setTimerError('');
     try {
-      await startRequest.current;
+      const timer = startRequest.current
+        ? await startRequest.current
+        : startedAt === null ? 'failed' : 'recorded';
+      if (timer instanceof ApiError) throw timer;
+      if (timer === 'day_changed') {
+        await beginTrail(true);
+        return;
+      }
+      if (timer === 'signed_out') {
+        setTimerError('Sign in to lock a trail.');
+        return;
+      }
+      if (timer === 'failed') {
+        const run = await getRun(puzzle.date).catch((cause) => {
+          if (cause instanceof ApiError && cause.status === 409) throw cause;
+          return null;
+        });
+        if (run) rememberHint(run);
+        if (run?.elapsedMs == null) {
+          setTimerError(
+            'Your time wasn’t recorded. Retry locking or reset your trail.'
+          );
+          return;
+        }
+        setStartedAt(Date.now() - run.elapsedMs);
+        startRequest.current = Promise.resolve('recorded');
+        startFailed.current = false;
+      }
       const locked = await lockTrail(puzzle.date, path);
       if (
         locked.date !== puzzle.date ||
@@ -167,6 +205,16 @@ export function App() {
         await beginTrail(true);
         return;
       }
+      if (cause instanceof ApiError && cause.status === 410) {
+        setTimerError(cause.message);
+        return;
+      }
+      if (cause instanceof ApiError && cause.status === 425) {
+        startRequest.current = Promise.resolve('failed');
+        startFailed.current = true;
+        setTimerError('Your timer is not ready. Retry locking or reset your trail.');
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -179,33 +227,72 @@ export function App() {
   }
 
   const board = practice ?? puzzle;
+  const path = practice ? practicePath : dailyPath;
   const valid = board ? validatePath(board, path) : false;
+  const canReplayHint = hintPath !== null && hintPath === pathKey(path);
 
   function changePath(next: readonly Cell[]) {
-    setPath(next);
+    if (practice) {
+      setPracticePath(next);
+      if (next.length) setPracticeStart((time) => time ?? Date.now());
+      return;
+    }
+    setDailyPath(next);
     setHint(null);
     setHintError('');
-    if (!next.length) return;
-    if (practice) {
-      setPracticeStart((time) => time ?? Date.now());
-    } else if (puzzle && startedAt === null && !startRequest.current) {
+    if (!next.length) {
+      if (startFailed.current) {
+        startFailed.current = false;
+        startRequest.current = null;
+        setStartedAt(null);
+        setTimerError('');
+      }
+      return;
+    }
+    if (puzzle && startedAt === null && !startRequest.current) {
       setStartedAt(Date.now());
-      startRequest.current = startRun(puzzle.date)
-        .then((run) => {
-          if (run.elapsedMs !== null) setStartedAt(Date.now() - run.elapsedMs);
-          if (run.hinted) setHintUsed(true);
+      const request = startRun(puzzle.date)
+        .catch((cause) => {
+          if (
+            cause instanceof ApiError &&
+            (cause.status === 409 || cause.status === 401 || cause.status === 410)
+          )
+            throw cause;
+          return getRun(puzzle.date);
         })
-        .catch(() => {});
+        .then((run): TimerStart => {
+          if (startRequest.current === request) rememberHint(run);
+          if (run.elapsedMs === null) return 'failed';
+          if (startRequest.current === request)
+            setStartedAt(Date.now() - run.elapsedMs);
+          return 'recorded';
+        })
+        .catch((cause): TimerStart => {
+          if (cause instanceof ApiError) {
+            if (cause.status === 409) return 'day_changed';
+            if (cause.status === 401) return 'signed_out';
+            if (cause.status === 410) return cause;
+          }
+          return 'failed';
+        })
+        .then((status) => {
+          if (startRequest.current === request)
+            startFailed.current = status === 'failed' || status === 'signed_out';
+          return status;
+        });
+      startRequest.current = request;
     }
   }
 
   async function requestHint() {
-    if (!puzzle || practice || hintUsed || hinting || valid) return;
+    if (!puzzle || practice || (hintUsed && !canReplayHint) || hinting || valid || !path.length)
+      return;
     setHinting(true);
     setHintError('');
     try {
       setHint(await getHint(puzzle.date, path));
       setHintUsed(true);
+      setHintPath(pathKey(path));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
         setHintUsed(true);
@@ -222,16 +309,14 @@ export function App() {
     setPractice(selected);
     setPracticeReturn(from);
     setPracticeStart(null);
-    setPath([]);
-    setHint(null);
-    setHintError('');
+    setPracticePath([]);
     setError('');
     setScreen('play');
   }
 
   function leavePractice() {
     setPractice(null);
-    setPath([]);
+    setPracticePath([]);
     setScreen(practiceReturn);
   }
 
@@ -253,28 +338,35 @@ export function App() {
     setScreen('leaderboard');
   }
 
+  function resetDailyTrail() {
+    statsRequest.current++;
+    setRefreshing(false);
+    setStatsError('');
+    setDailyPath([]);
+    setStartedAt(null);
+    startRequest.current = null;
+    startFailed.current = false;
+    setTimerError('');
+    setHintUsed(false);
+    setHintPath(null);
+    setHint(null);
+    setHintError('');
+    setResult(null);
+    setStats(null);
+  }
+
   async function beginTrail(forceReload = false) {
     if (forceReload || puzzle?.date !== new Date().toISOString().slice(0, 10)) {
       setLoading(true);
       setError('');
       if (forceReload) {
+        resetDailyTrail();
         setPuzzle(null);
-        setPath([]);
       }
       try {
         const daily = await getToday();
-        statsRequest.current++;
-        setRefreshing(false);
-        setStatsError('');
+        if (!forceReload) resetDailyTrail();
         setPuzzle(daily);
-        setPath([]);
-        setStartedAt(null);
-        startRequest.current = null;
-        setHintUsed(false);
-        setHint(null);
-        setHintError('');
-        setResult(null);
-        setStats(null);
         setScreen('play');
       } catch {
         setError(
@@ -295,7 +387,7 @@ export function App() {
     setError('');
     if (practice) {
       setPractice(null);
-      setPath([]);
+      setPracticePath([]);
     }
     setScreen('start');
   }
@@ -537,16 +629,23 @@ export function App() {
                 {!practice && (
                   <button
                     className="text-button"
-                    disabled={locking || hinting || hintUsed || valid}
+                    disabled={
+                      locking || hinting || (hintUsed && !canReplayHint) || valid || !path.length
+                    }
                     onClick={() => void requestHint()}
                   >
-                    {hinting ? 'Checking…' : hintUsed ? 'Hint used' : 'Hint'}
+                    {hinting
+                      ? 'Checking…'
+                      : canReplayHint
+                        ? 'Replay hint'
+                        : hintUsed ? 'Hint used' : 'Hint'}
                   </button>
                 )}
               </>
             }
-            hint={hint}
-            hintError={hintError}
+            hint={practice ? null : hint}
+            hintError={practice ? '' : hintError}
+            notice={practice ? '' : timerError}
           />
           {error && (
             <p className="error" role="alert">

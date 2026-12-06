@@ -1,7 +1,9 @@
 import { EventSource } from '@devvit/protos/json/devvit/events/v1alpha/events.js';
 import { redis } from '@devvit/web/server';
 import { Hono } from 'hono';
+import { dayMs } from '../shared/time.ts';
 import { getGuide } from './daily-post.ts';
+import { cleanDeletedPost, type PostCleanupStore } from './post-cleanup.ts';
 import { redisKeys } from './redis.ts';
 
 function thingId(value: unknown, prefix: 't1' | 't3') {
@@ -17,14 +19,7 @@ function field(body: unknown, key: string) {
 }
 
 export function createTriggers(
-  store: Pick<typeof redis, 'get' | 'set' | 'del' | 'hKeys' | 'hDel'> & {
-    watch(...keys: string[]): Promise<{
-      multi(): Promise<void>;
-      del(...keys: string[]): Promise<unknown>;
-      exec(): Promise<unknown[]>;
-      unwatch(): Promise<unknown>;
-    }>;
-  } = redis
+  store: PostCleanupStore & Pick<typeof redis, 'set' | 'hDel'> = redis
 ) {
   const triggers = new Hono();
 
@@ -36,47 +31,13 @@ export function createTriggers(
       return context.json({ status: 'ignored' });
     }
     await store.set(redisKeys.postDeleted(postId), '1', {
-      expiration: new Date(Date.now() + 120_000),
+      expiration: new Date(Date.now() + 2 * dayMs),
     });
     const date = await store.get(redisKeys.postDate(postId));
     if (!date) return context.json({ status: 'ignored' });
 
-    const postKeys = [
-      redisKeys.postDate(postId),
-      redisKeys.guide(postId),
-      redisKeys.shares(postId),
-    ];
-    const dayPost = redisKeys.post(date);
-    const participantsKey = redisKeys.participants(date);
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await store.watch(dayPost, participantsKey);
-      if ((await store.get(dayPost)) !== postId) {
-        await transaction.unwatch();
-        await store.del(...postKeys);
-        return context.json({ status: 'cleaned' });
-      }
-
-      const participants = await store.hKeys(participantsKey);
-      await transaction.multi();
-      await transaction.del(
-        ...postKeys,
-        dayPost,
-        redisKeys.puzzle(date),
-        redisKeys.paths(date),
-        redisKeys.first(date),
-        redisKeys.cells(date),
-        redisKeys.leaderboard(date),
-        participantsKey,
-        ...participants.flatMap((userId) => [
-          redisKeys.user(date, userId),
-          redisKeys.run(date, userId),
-        ])
-      );
-      if ((await transaction.exec()).length > 0) {
-        return context.json({ status: 'cleaned' });
-      }
-    }
-    return context.json({ status: 'busy' }, 503);
+    const status = await cleanDeletedPost(store, date, postId);
+    return context.json({ status }, status === 'busy' ? 503 : 200);
   });
 
   triggers.post('/on-comment-delete', async (context) => {
@@ -103,7 +64,7 @@ export function createTriggers(
       }
       await transaction.multi();
       await transaction.del(guideKey);
-      if ((await transaction.exec()).length > 0) {
+      if ((await transaction.exec())?.length) {
         guideRemoved = true;
         break;
       }

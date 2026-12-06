@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
 import { meterMessage, traceCells, visitCell } from './trail-input.ts';
-import type { CellHit, Point } from './trail-input.ts';
+import type { Point } from './trail-input.ts';
 
 export function Grid({
   puzzle,
@@ -12,6 +12,7 @@ export function Grid({
   toolbar,
   hint,
   hintError,
+  notice,
 }: {
   puzzle: Puzzle;
   path: readonly Cell[];
@@ -20,6 +21,7 @@ export function Grid({
   toolbar: ReactNode;
   hint: Cell | null;
   hintError: string;
+  notice: string;
 }) {
   const selected = path.map(({ row, col }) => `${row},${col}`);
   const pendingPath = useRef(path);
@@ -27,7 +29,7 @@ export function Grid({
     id: number;
     point: Point;
     cell: string | undefined;
-    cells: CellHit[];
+    cells: HTMLButtonElement[];
     stop: () => void;
   } | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -109,11 +111,7 @@ export function Grid({
       point: { x: event.clientX, y: event.clientY },
       cell,
       cells: Array.from(
-        board.querySelectorAll<HTMLButtonElement>('button[data-cell]'),
-        (button) => ({
-          key: button.dataset.cell!,
-          rect: button.getBoundingClientRect(),
-        })
+        board.querySelectorAll<HTMLButtonElement>('button[data-cell]')
       ),
       stop,
     };
@@ -131,10 +129,14 @@ export function Grid({
   function extendDrag(event: globalThis.PointerEvent) {
     const active = drag.current;
     if (disabled || event.pointerId !== active?.id) return;
+    const cells = active.cells.map((button) => ({
+      key: button.dataset.cell!,
+      rect: button.getBoundingClientRect(),
+    }));
     const samples = event.getCoalescedEvents?.() ?? [];
     for (const sample of [...samples, event]) {
       const to = { x: sample.clientX, y: sample.clientY };
-      const segment = traceCells(active.point, to, active.cells);
+      const segment = traceCells(active.point, to, cells);
       for (const cell of segment.keys) {
         if (cell !== active.cell) visit(cell, true);
         active.cell = cell;
@@ -150,16 +152,19 @@ export function Grid({
         <p
           id="grid-help"
           role="status"
-          data-rejected={Boolean(feedback || hintError)}
-          data-awaiting-start={!path.length && !feedback && !hint && !hintError}
+          data-rejected={Boolean(feedback || hintError || notice)}
+          data-awaiting-start={
+            !path.length && !feedback && !hint && !hintError && !notice
+          }
         >
-          {feedback?.message ??
-            (hintError ||
-              (hint
-                ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
-                : path.length
-                  ? 'Drag or tap neighboring cells.'
-                  : 'Tap START, then drag to SUMMIT.'))}
+          {notice ||
+            feedback?.message ||
+            hintError ||
+            (hint
+              ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
+              : path.length
+                ? 'Drag or tap neighboring cells.'
+                : 'Tap START, then drag to SUMMIT.')}
         </p>
         {toolbar}
       </div>

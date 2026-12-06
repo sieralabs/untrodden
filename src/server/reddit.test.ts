@@ -123,7 +123,8 @@ function postFixture(mSetReply?: unknown[]) {
   const comment = { id: guideId, distinguish, delete: deleteComment } as const;
   const client = {
     submitCustomPost: mock.fn(
-      async () => ({ id: postId, delete: deletePost }) as const
+      async (): Promise<{ id: `t3_${string}`; delete: typeof deletePost }> =>
+        ({ id: postId, delete: deletePost })
     ),
     submitComment: mock.fn(
       async (
@@ -326,9 +327,10 @@ await test('an expired publisher deletes its unregistered post without overwriti
   assert.equal(deletePost.mock.callCount(), 1);
 });
 
-await test('post deletion removes indexed daily data, leaving unrelated data and streaks', async () => {
+await test('post deletion removes post data but preserves daily timers, hints and streaks', async () => {
   const { store, post } = postFixture();
   await post();
+  const unfinishedPlayer = 't2_unfinished';
   const daily = [
     redisKeys.paths(date),
     redisKeys.first(date),
@@ -336,7 +338,14 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     redisKeys.user(date, userId),
   ];
   await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
-  await store.hSet(redisKeys.participants(date), { [userId]: '1' });
+  const runs = {
+    [redisKeys.run(date, userId)]: JSON.stringify({ started: 1, hinted: true }),
+    [redisKeys.run(date, unfinishedPlayer)]: JSON.stringify({ started: 2 }),
+  };
+  await store.mSet(runs);
+  await store.hSet(redisKeys.participants(date), {
+    [userId]: '1',
+  });
   await store.hSet(redisKeys.shares(postId), { [shareId]: userId });
   await store.set(redisKeys.streak(userId), '3');
   const otherDate = '2026-12-08';
@@ -366,6 +375,8 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     assert.equal(await store.get(key), undefined, key);
   }
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), []);
+  for (const [key, value] of Object.entries(runs))
+    assert.equal(await store.get(key), value, key);
   assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
   assert.equal(await store.get(redisKeys.streak(userId)), '3');
   assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
@@ -403,6 +414,32 @@ await test('a delayed delete event cannot erase a replacement trail', async () =
     'replacement score'
   );
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), [userId]);
+});
+
+await test('the moderator menu replaces a post when its deletion cleanup was interrupted', async () => {
+  const { store, client, post } = postFixture();
+  await post();
+  const replacement = 't3_replacement';
+  client.submitCustomPost.mock.mockImplementation(async () => ({
+    id: replacement,
+    delete: mock.fn(async () => {}),
+  }));
+  await store.set(redisKeys.postDeleted(postId), '1');
+  await store.mSet({
+    [redisKeys.run(date, userId)]: '{"started":1}',
+    [redisKeys.user(date, userId)]: 'stored receipt',
+  });
+  await store.hSet(redisKeys.participants(date), { [userId]: '1' });
+
+  const response = await postJson(createMenu(post), '/post-today');
+  assert.deepEqual(await response.json(), {
+    showToast: 'Daily trail posted.',
+    navigateTo: 'https://www.reddit.com/comments/replacement',
+  });
+  assert.equal(await store.get(redisKeys.post(date)), replacement);
+  assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
+  assert.equal(await store.get(redisKeys.user(date, userId)), undefined);
+  assert.equal(await store.get(redisKeys.run(date, userId)), '{"started":1}');
 });
 
 await test('comment deletion cleans the matching share or guide, not scores or unrelated comments', async () => {

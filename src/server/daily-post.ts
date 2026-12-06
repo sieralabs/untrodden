@@ -3,6 +3,7 @@ import { context, reddit, redis } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import { generate } from '../shared/puzzle.ts';
 import { trailRules } from '../shared/rules.ts';
+import { cleanDeletedPost, type PostCleanupStore } from './post-cleanup.ts';
 import { redisKeys } from './redis.ts';
 
 const howTo =
@@ -11,15 +12,7 @@ const howTo =
 
 type PostId = Post['id'];
 type Guide = { id: Comment['id']; pinned: boolean };
-type PostStore = Pick<typeof redis, 'get' | 'mGet' | 'set'> & {
-  watch(...keys: string[]): Promise<{
-    multi(): Promise<void>;
-    del(key: string): Promise<unknown>;
-    mSet(values: Record<string, string>): Promise<unknown>;
-    exec(): Promise<unknown[] | null>;
-    unwatch(): Promise<unknown>;
-  }>;
-};
+type PostStore = PostCleanupStore & Pick<typeof redis, 'set'>;
 
 export async function getGuide(
   store: Pick<typeof redis, 'get'>,
@@ -69,7 +62,12 @@ export async function postToday(
 
   try {
     const dayPost = redisKeys.post(date);
-    const storedPost = (await store.get(dayPost)) as PostId | undefined;
+    let storedPost = (await store.get(dayPost)) as PostId | undefined;
+    if (storedPost && (await store.get(redisKeys.postDeleted(storedPost)))) {
+      if ((await cleanDeletedPost(store, date, storedPost)) === 'busy')
+        return { status: 'busy' };
+      storedPost = (await store.get(dayPost)) as PostId | undefined;
+    }
     let postId = storedPost;
     if (!postId) {
       await store.set(redisKeys.puzzle(date), JSON.stringify(generate(date)), {
@@ -123,20 +121,25 @@ export async function postToday(
     }
 
     const guideKey = redisKeys.guide(postId);
+    const postDeleted = redisKeys.postDeleted(postId);
     const saveGuide = async (next: Guide, previousId?: Guide['id']) => {
       const deleted = redisKeys.commentDeleted(next.id);
-      const transaction = await store.watch(lease, dayPost, guideKey, deleted);
-      const [owner, currentPost, currentGuide, wasDeleted] = await Promise.all([
+      const transaction = await store.watch(
+        lease, dayPost, guideKey, deleted, postDeleted
+      );
+      const [owner, currentPost, currentGuide, wasDeleted, removed] = await Promise.all([
         store.get(lease),
         store.get(dayPost),
         getGuide(store, postId),
         store.get(deleted),
+        store.get(postDeleted),
       ]);
       if (
         owner !== token ||
         currentPost !== postId ||
         currentGuide?.id !== previousId ||
-        wasDeleted
+        wasDeleted ||
+        removed
       ) {
         await transaction.unwatch();
         return false;
@@ -171,6 +174,7 @@ export async function postToday(
       }
     }
 
+    if (await store.get(postDeleted)) return { status: 'busy' };
     return { status: storedPost ? 'existing' : 'created', postId };
   } finally {
     const transaction = await store.watch(lease);
