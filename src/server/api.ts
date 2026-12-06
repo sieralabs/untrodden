@@ -1,13 +1,15 @@
 import { context, reddit, redis } from '@devvit/web/server';
 import { Hono } from 'hono';
 import { pathKey, validatePath } from '../shared/puzzle.ts';
-import type { Cell } from '../shared/types.ts';
+import type { Cell, LockResult } from '../shared/types.ts';
+import { applyTrailFlair } from './flair.ts';
 import { createGameStore, type Player } from './redis.ts';
 
 export type ApiDependencies = {
   store: ReturnType<typeof createGameStore>;
   player: () => Promise<Player | undefined>;
   now: () => Date;
+  updateFlair?: (username: string, result: LockResult) => Promise<void>;
 };
 
 const production: ApiDependencies = {
@@ -18,6 +20,16 @@ const production: ApiDependencies = {
     return username ? { id: context.userId, username } : undefined;
   },
   now: () => new Date(),
+  async updateFlair(username, result) {
+    const { subredditName } = context;
+    if (!subredditName) return;
+    await applyTrailFlair({
+      subredditName,
+      username,
+      streak: result.streak,
+      isDiscoverer: result.discoverer === username,
+    });
+  },
 };
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,6 +67,7 @@ export function createApi({
   store,
   player,
   now,
+  updateFlair,
 }: ApiDependencies = production) {
   const api = new Hono();
   const today = () => now().toISOString().slice(0, 10);
@@ -103,7 +116,16 @@ export function createApi({
       );
     }
     const lock = await store.lock(puzzle, actor, submission.path);
-    if (lock.status === 'locked') return request.json(lock.result);
+    if (lock.status === 'locked') {
+      if (lock.created && updateFlair) {
+        try {
+          await updateFlair(actor.username, lock.result);
+        } catch {
+          console.warn('Could not update trail flair.');
+        }
+      }
+      return request.json(lock.result);
+    }
     if (lock.status === 'day_changed') return request.json(dayChanged, 409);
     return request.json(
       { error: 'Trail locking is busy. Please retry.' },

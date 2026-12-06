@@ -2,6 +2,7 @@ import type { RedisStorage } from './redis.ts';
 
 export class MemoryRedis implements RedisStorage {
   private data = new Map<string, string>();
+  private hashes = new Map<string, Map<string, string>>();
   private versions = new Map<string, number>();
   abortWithNull = false;
   conflicts = 0;
@@ -25,13 +26,21 @@ export class MemoryRedis implements RedisStorage {
     return keys.map((key) => this.data.get(key) ?? null);
   }
 
+  hGetAll(key: string) {
+    return Object.fromEntries(this.hashes.get(key) ?? []);
+  }
+
   async watch(...keys: string[]) {
     const snapshot = keys.map((key) => this.versions.get(key));
     let writes: Record<string, string> | undefined;
+    let hashWrite: { key: string; fields: Record<string, string> } | undefined;
     return {
       async multi() {},
       async mSet(values: Record<string, string>) {
         writes = values;
+      },
+      async hSet(key: string, fields: Record<string, string>) {
+        hashWrite = { key, fields };
       },
       exec: async () => {
         if (!writes) throw new Error('No queued writes');
@@ -43,7 +52,17 @@ export class MemoryRedis implements RedisStorage {
         }
         for (const [key, value] of Object.entries(writes))
           this.write(key, value);
-        return ['OK'];
+        if (!hashWrite) return ['OK'];
+        const { key, fields } = hashWrite;
+        const hash = this.hashes.get(key) ?? new Map<string, string>();
+        const added = Object.keys(fields).filter(
+          (field) => !hash.has(field)
+        ).length;
+        for (const [field, value] of Object.entries(fields))
+          hash.set(field, value);
+        this.hashes.set(key, hash);
+        this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+        return ['OK', added];
       },
       async discard() {},
     };
