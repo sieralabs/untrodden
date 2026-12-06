@@ -24,7 +24,7 @@ import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 type Screen =
   'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
 type PracticeReturn = 'start' | 'result' | 'archive';
-type TimerStart = 'recorded' | 'failed' | 'day_changed' | 'signed_out';
+type TimerStart = 'recorded' | 'failed' | 'day_changed' | 'signed_out' | ApiError;
 
 export function App() {
   const postDate =
@@ -158,6 +158,7 @@ export function App() {
       const timer = startRequest.current
         ? await startRequest.current
         : startedAt === null ? 'failed' : 'recorded';
+      if (timer instanceof ApiError) throw timer;
       if (timer === 'day_changed') {
         await beginTrail(true);
         return;
@@ -196,6 +197,10 @@ export function App() {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
         await beginTrail(true);
+        return;
+      }
+      if (cause instanceof ApiError && cause.status === 410) {
+        setTimerError(cause.message);
         return;
       }
       if (cause instanceof ApiError && cause.status === 425) {
@@ -243,7 +248,7 @@ export function App() {
         .catch((cause) => {
           if (
             cause instanceof ApiError &&
-            (cause.status === 409 || cause.status === 401)
+            (cause.status === 409 || cause.status === 401 || cause.status === 410)
           )
             throw cause;
           return getRun(puzzle.date);
@@ -260,6 +265,7 @@ export function App() {
           if (cause instanceof ApiError) {
             if (cause.status === 409) return 'day_changed';
             if (cause.status === 401) return 'signed_out';
+            if (cause.status === 410) return cause;
           }
           return 'failed';
         })

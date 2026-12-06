@@ -10,6 +10,7 @@ export type ApiDependencies = {
   store: ReturnType<typeof createGameStore>;
   player: () => Promise<Player | undefined>;
   now: () => Date;
+  postId?: () => string | undefined;
   updateFlair?: (username: string, result: LockResult) => Promise<void>;
 };
 
@@ -21,6 +22,7 @@ const production: ApiDependencies = {
     return username ? { id: context.userId, username } : undefined;
   },
   now: () => new Date(),
+  postId: () => context.postId,
   async updateFlair(username, result) {
     const { subredditName } = context;
     if (!subredditName) return;
@@ -35,6 +37,9 @@ const production: ApiDependencies = {
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const dayChanged = { error: 'The daily puzzle has changed.' };
+const postClosed = {
+  error: 'This daily post is closed. Open the current daily post to play.',
+};
 
 function validDate(date: string) {
   if (!datePattern.test(date)) return false;
@@ -77,6 +82,7 @@ export function createApi({
   store,
   player,
   now,
+  postId,
   updateFlair,
 }: ApiDependencies = production) {
   const api = new Hono();
@@ -134,7 +140,14 @@ export function createApi({
     const actor = await player();
     if (!actor)
       return request.json({ error: 'Sign in to time your daily trail.' }, 401);
-    const { status } = await store.updateRun(date, actor.id, started.getTime());
+    const { status } = await store.updateRun(
+      date,
+      actor.id,
+      started.getTime(),
+      undefined,
+      postId?.()
+    );
+    if (status === 'post_closed') return request.json(postClosed, 410);
     if (status === 'busy')
       return request.json(
         { error: 'Could not start the timer. Try again.' },
@@ -156,10 +169,14 @@ export function createApi({
         400
       );
     if (submission.date !== date) return request.json(dayChanged, 409);
-    const hint = await store.updateRun(date, actor.id, now().getTime(), {
-      puzzle: await store.puzzle(date),
-      path: submission.path,
-    });
+    const hint = await store.updateRun(
+      date,
+      actor.id,
+      now().getTime(),
+      { puzzle: await store.practice(date), path: submission.path },
+      postId?.()
+    );
+    if (hint.status === 'post_closed') return request.json(postClosed, 410);
     if (hint.status === 'dead_end')
       return request.json(
         { error: 'No solution continues here. Try Undo and ask again.' },
@@ -217,7 +234,7 @@ export function createApi({
       return request.json(dayChanged, 409);
     }
 
-    const puzzle = await store.puzzle(date);
+    const puzzle = await store.practice(date);
     if (!validatePath(puzzle, submission.path)) {
       return request.json(
         { error: 'The trail does not solve this puzzle.' },
@@ -228,7 +245,8 @@ export function createApi({
       puzzle,
       actor,
       submission.path,
-      received.getTime()
+      received.getTime(),
+      postId?.()
     );
     if (lock.status === 'locked') {
       if (lock.created && updateFlair) {
@@ -241,6 +259,7 @@ export function createApi({
       return request.json(lock.result);
     }
     if (lock.status === 'day_changed') return request.json(dayChanged, 409);
+    if (lock.status === 'post_closed') return request.json(postClosed, 410);
     if (lock.status === 'timer_pending')
       return request.json(
         { error: 'Your timer is not ready. Please try again.' },

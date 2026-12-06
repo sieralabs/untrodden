@@ -69,11 +69,11 @@ type RunState = {
 type RunChange =
   | { status: 'started' }
   | { status: 'hint'; cell: Cell }
-  | { status: 'locked' | 'used' | 'busy' | 'dead_end' };
+  | { status: 'locked' | 'used' | 'busy' | 'dead_end' | 'post_closed' };
 
 type LockOutcome =
   | { status: 'locked'; result: LockResult; created: boolean }
-  | { status: 'day_changed' | 'timer_pending' | 'busy' };
+  | { status: 'day_changed' | 'timer_pending' | 'busy' | 'post_closed' };
 
 function read<T>(value: string | null | undefined): T | undefined {
   return value == null ? undefined : (JSON.parse(value) as T);
@@ -89,6 +89,19 @@ function emptyCells(puzzle: Puzzle): number[][] {
 }
 
 export function createGameStore(redis: RedisStorage) {
+  async function postGeneration(date: string, requestPost?: string) {
+    const mapping = redisKeys.post(date);
+    const post = requestPost ?? (await redis.get(mapping)) ?? null;
+    const keys = post ? [mapping, redisKeys.postDeleted(post)] : [mapping];
+    return {
+      keys,
+      async isOpen() {
+        const [registered, deleted] = await redis.mGet(keys);
+        return (registered ?? null) === post && !deleted;
+      },
+    };
+  }
+
   const elapsed = (run: RunState, now: number) =>
     run.started === null
       ? null
@@ -121,18 +134,23 @@ export function createGameStore(redis: RedisStorage) {
     date: string,
     userId: string,
     now: number,
-    hint?: { puzzle: Puzzle; path: readonly Cell[] }
+    hint?: { puzzle: Puzzle; path: readonly Cell[] },
+    postId?: string
   ): Promise<RunChange> {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
     const hintKey = redisKeys.hint(date, userId);
     const participants = redisKeys.runParticipants(date);
     const prefix = hint && pathKey(hint.path);
+    const generation = await postGeneration(date, postId);
     for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await redis.watch(user, key, hintKey);
+      const transaction = await redis.watch(
+        user, key, hintKey, ...generation.keys
+      );
       let executed = false;
       try {
         await transaction.multi();
+        if (!(await generation.isOpen())) return { status: 'post_closed' };
         const [saved, raw, savedHint] = await redis.mGet([user, key, hintKey]);
         if (saved) return { status: 'locked' };
         const state = read<RunState>(raw) ?? { started: null };
@@ -257,7 +275,8 @@ export function createGameStore(redis: RedisStorage) {
     board: Puzzle,
     player: Player,
     path: readonly Cell[],
-    now = Date.now()
+    now = Date.now(),
+    postId?: string
   ): Promise<LockOutcome> {
     const { date } = board;
     const user = redisKeys.user(date, player.id);
@@ -277,9 +296,15 @@ export function createGameStore(redis: RedisStorage) {
     ];
     const ranking = redisKeys.leaderboard(date);
     const key = pathKey(path);
+    const generation = await postGeneration(date, postId);
 
     for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await redis.watch(...keys, participants, ranking);
+      const transaction = await redis.watch(
+        ...keys,
+        participants,
+        ranking,
+        ...generation.keys
+      );
       let executed = false;
       try {
         await transaction.multi();
@@ -289,6 +314,7 @@ export function createGameStore(redis: RedisStorage) {
         if (existing) {
           return { status: 'locked', result: existing, created: false };
         }
+        if (!(await generation.isOpen())) return { status: 'post_closed' };
 
         const previousStreak = read<Streak>(previous);
         if (previousStreak && previousStreak.date > date) {

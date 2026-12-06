@@ -39,7 +39,7 @@ export function createTriggers(
       return context.json({ status: 'ignored' });
     }
     await store.set(redisKeys.postDeleted(postId), '1', {
-      expiration: new Date(Date.now() + 120_000),
+      expiration: new Date(Date.now() + 2 * dayMs),
     });
     const date = await store.get(redisKeys.postDate(postId));
     if (!date) return context.json({ status: 'ignored' });

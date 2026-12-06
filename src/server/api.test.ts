@@ -42,12 +42,13 @@ async function fixture(updateFlair?: ApiDependencies['updateFlair']) {
     now = new Date(now.getTime() + ms);
   };
   const board = await useDay(date);
-  const app = (player?: typeof alice) =>
+  const app = (player?: typeof alice, postId?: string) =>
     createApp({
       store,
       now: () => now,
       player: async () => player,
       updateFlair,
+      postId: () => postId,
     });
   const submit = (
     player: typeof alice | undefined,
@@ -252,6 +253,63 @@ await test('deleting and replacing a post preserves the daily hint claim and ran
   assert.equal((await result(submit(alice))).hinted, true);
   const ranking = await app(alice).request('/api/leaderboard');
   assert.deepEqual(await ranking.json(), { entries: [], ownRank: null });
+});
+
+await test('deletion fences in-flight and concurrent writes to the old post generation', async (context) => {
+  const { app, redis, useDay } = await fixture();
+  const post = 't3_original';
+  const replacement = 't3_replacement';
+  const run = `/api/run?date=${date}`;
+  const start = (actor: typeof alice, postId?: string) =>
+    app(actor, postId).request(run, { method: 'POST' });
+  const hint = (actor: typeof alice, postId: string) =>
+    app(actor, postId).request('/api/hint', {
+      method: 'POST',
+      body: JSON.stringify({ date, path: trail.slice(0, 8) }),
+    });
+  await redis.set(redisKeys.post(date), post);
+  await redis.set(redisKeys.postDate(post), date);
+  assert.equal((await start(bob, post)).status, 200);
+
+  const hKeys = redis.hKeys.bind(redis);
+  const concurrent: number[] = [];
+  const hints: number[] = [];
+  context.mock.method(redis, 'hKeys', async (key: string) => {
+    const users = await hKeys(key);
+    if (key === redisKeys.runParticipants(date)) {
+      const newcomer = { id: `t2_new${concurrent.length}`, username: 'new' };
+      concurrent.push((await start(newcomer)).status);
+      hints.push((await hint(newcomer, post)).status);
+    }
+    return users;
+  });
+  const triggers = createTriggers(redis);
+  const mGet = redis.mGet.bind(redis);
+  let deletion: Response | undefined;
+  context.mock.method(redis, 'mGet', async (keys: string[]) => {
+    if (!deletion && keys.includes(redisKeys.run(date, alice.id))) {
+      deletion = await triggers.request('/on-post-delete', {
+        method: 'POST',
+        body: JSON.stringify({ postId: post }),
+      });
+      await useDay(date);
+      await redis.set(redisKeys.post(date), replacement);
+    }
+    return mGet(keys);
+  });
+
+  assert.equal((await start(alice, post)).status, 410);
+  assert.equal(deletion?.status, 200);
+  assert.deepEqual(await deletion?.json(), { status: 'cleaned' });
+  assert.deepEqual(concurrent, [410]);
+  assert.deepEqual(hints, [410]);
+  assert.equal(await redis.get(redisKeys.postDate(post)), undefined);
+  assert.equal(await redis.get(redisKeys.run(date, alice.id)), undefined);
+  assert.equal(await redis.get(redisKeys.run(date, bob.id)), undefined);
+  assert.equal((await start(alice, post)).status, 410);
+  assert.equal((await hint(alice, post)).status, 410);
+  assert.equal((await start(alice, replacement)).status, 200);
+  assert.equal((await hint(alice, replacement)).status, 200);
 });
 
 await test('an unrelated timer start does not invalidate a lock transaction', async (context) => {
