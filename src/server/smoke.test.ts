@@ -193,6 +193,32 @@ await test(
       `Trail sum: ${first! + second! + third!}`
     );
 
+    board.querySelectorAll<HTMLElement>('[data-cell]').forEach((cell) => {
+      const [row, col] = cell.dataset.cell!.split(',').map(Number);
+      cell.getBoundingClientRect = () =>
+        new dom.window.DOMRect(col! * 44, row! * 44, 40, 40);
+    });
+    firstCell.dispatchEvent(new PointerEvent('pointerdown', pointer));
+    const endOfTurn = { ...pointer, clientX: 108, clientY: 108 };
+    const batchedMove = Object.assign(
+      new PointerEvent('pointermove', endOfTurn),
+      {
+        getCoalescedEvents: () => [
+          new PointerEvent('pointermove', { ...pointer, clientX: 108 }),
+          new PointerEvent('pointermove', endOfTurn),
+        ],
+      }
+    );
+    board.dispatchEvent(batchedMove);
+    board.dispatchEvent(new PointerEvent('pointerup', endOfTurn));
+    await find('[data-cell="2,2"][aria-pressed="true"]');
+    assert.deepEqual(
+      Array.from(board.querySelectorAll('.cell[aria-pressed="true"]'), (cell) =>
+        cell.getAttribute('data-cell')
+      ),
+      ['0,0', '0,1', '0,2', '1,2', '2,2']
+    );
+
     const preview = await find<HTMLButtonElement>('.action');
     assert.equal(preview.textContent, 'Preview result');
     preview.click();

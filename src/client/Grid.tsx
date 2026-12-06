@@ -60,23 +60,31 @@ export function Grid({ puzzle }: { puzzle: Puzzle }) {
   function extendDrag(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
     if (event.pointerId !== active?.id) return;
-    const to = { x: event.clientX, y: event.clientY };
-    const crossed = Array.from(
+    const cells = Array.from(
       event.currentTarget.querySelectorAll<HTMLButtonElement>(
         'button[data-cell]'
-      )
-    )
-      .map((button) => ({
+      ),
+      (button) => ({
         cell: button.dataset.cell!,
-        entry: entryTime(active.point, to, button.getBoundingClientRect()),
-      }))
-      .filter(({ entry }) => Number.isFinite(entry))
-      .sort((a, b) => a.entry - b.entry);
-    active.point = to;
+        rect: button.getBoundingClientRect(),
+      })
+    );
+    const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    const crossed = new Set<string>();
+    for (const sample of [...samples, event]) {
+      const to = { x: sample.clientX, y: sample.clientY };
+      const segment = cells
+        .map(({ cell, rect }) => ({
+          cell,
+          entry: entryTime(active.point, to, rect),
+        }))
+        .filter(({ entry }) => Number.isFinite(entry))
+        .sort((a, b) => a.entry - b.entry);
+      for (const { cell } of segment) crossed.add(cell);
+      active.point = to;
+    }
     setSelected((path) => {
-      const added = crossed
-        .map(({ cell }) => cell)
-        .filter((cell) => !path.includes(cell));
+      const added = [...crossed].filter((cell) => !path.includes(cell));
       return added.length ? [...path, ...added] : path;
     });
   }
