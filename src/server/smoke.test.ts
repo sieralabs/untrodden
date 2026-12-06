@@ -147,6 +147,7 @@ await test(
     };
     let todayRequests = 0;
     let lockRequests = 0;
+    let startRequests = 0;
     let statsRequests = 0;
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
@@ -173,6 +174,7 @@ await test(
           });
         }
         if (url.startsWith('/api/run?date=')) {
+          if (init?.method === 'POST') startRequests++;
           return Response.json({
             elapsedMs: init?.method === 'POST' ? 0 : null,
             hinted: false,
@@ -226,6 +228,9 @@ await test(
             finishNewStats = resolve;
           });
         }
+        if (url === '/api/archive?before=2026-12-06') return Response.json([]);
+        if (url === '/api/leaderboard?date=2026-12-06')
+          return Response.json({ entries: [], ownRank: null });
         throw new Error(`Unexpected request: ${url}`);
       }
     );
@@ -429,15 +434,82 @@ await test(
       25
     );
 
+    const previousRequests = [
+      todayRequests,
+      startRequests,
+      lockRequests,
+      statsRequests,
+    ];
+    const previousHeatmap = document.querySelector('.heatmap')?.innerHTML;
+    button('Play again (practice)').click();
+    await until(() => !!button('Finish practice'));
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+    assert.equal(button('Hint'), undefined);
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    button('Finish practice').click();
+    await until(() => document.body.textContent!.includes('Practice complete'));
+    button('Back to result').click();
+    await until(() => !!document.querySelector('#result-title'));
+    assert.match(
+      document.querySelector('.rarity-score')?.textContent ?? '',
+      /92/
+    );
+    assert.match(
+      document.querySelector('.result-details')?.textContent ?? '',
+      /7 days/
+    );
+    assert.equal(
+      document.querySelector('.heatmap')?.innerHTML,
+      previousHeatmap
+    );
+    const goHome = () => {
+      const home = document.querySelector<HTMLAnchorElement>(
+        'a[aria-label="Back to home"]'
+      );
+      assert.match(home?.textContent ?? '', /Back to home/);
+      home!.click();
+    };
+    goHome();
+    await until(() => !!button('Replay today (practice)'));
+    assert.match(
+      document.querySelector('.lede')?.textContent ?? '',
+      /Today’s trail is done — score 92\/100. Next trail in/
+    );
+    button('Replay today (practice)').click();
+    await until(() => !!button('Finish practice'));
+    assert.equal(button('Lock trail'), undefined);
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+    button('Back to daily trail').click();
+    await until(() => !!button('See result'));
+    button('See result').click();
+    await until(() => !!document.querySelector('#result-title'));
+    assert.deepEqual(
+      [todayRequests, startRequests, lockRequests, statsRequests],
+      previousRequests
+    );
+    button('Rankings').click();
+    await until(() => !!document.querySelector('#leaderboard-title'));
+    goHome();
+    await until(() => !!button('Replay today (practice)'));
+    button('Archive').click();
+    await until(() => !!document.querySelector('#archive-title'));
+    goHome();
+    await until(() => !!button('See result'));
+    button('See result').click();
+    await until(() => !!document.querySelector('#result-title'));
+
     // A return after UTC midnight loads the next puzzle and clears yesterday's result.
     button('Refresh').click();
     await until(() => !!finishOldStats);
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
-    await until(() => !!button('Open daily trail'));
+    await until(() => !!button('See result'));
     context.mock.timers.setTime(new Date('2026-12-07T00:00:00Z').getTime());
     // Unscoped local access can advance days; a dated Reddit post cannot.
     delete postData.date;
-    button('Open daily trail').click();
+    button('See result').click();
     await until(() => !!document.querySelector('.board'));
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
@@ -471,9 +543,9 @@ await test(
     );
     // A server-side date refusal recovers even if the local clock is behind.
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
-    await until(() => !!button('Open daily trail'));
+    await until(() => !!button('See result'));
     context.mock.timers.setTime(new Date('2026-12-08T00:00:00Z').getTime());
-    button('Open daily trail').click();
+    button('See result').click();
     await until(() => !!document.querySelector('.board'));
     for (const { row, col } of solution) {
       cell(row, col).click();

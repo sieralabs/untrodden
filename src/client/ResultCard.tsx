@@ -7,10 +7,12 @@ export function ResultCard({
   result,
   puzzle,
   postId,
+  onPractice,
 }: {
   result: LockResult;
   puzzle: Puzzle;
   postId: string | undefined;
+  onPractice: () => void;
 }) {
   const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>(
     'ready'
@@ -26,7 +28,10 @@ export function ResultCard({
           <span className="eyebrow">Expedition complete</span>
           <h2 id="result-title">A path of your own.</h2>
         </div>
-        <div>
+        <div className="result-actions">
+          <button type="button" className="text-button" onClick={onPractice}>
+            Play again (practice)
+          </button>
           {copyState === 'manual' ? (
             <textarea
               className="manual-copy"

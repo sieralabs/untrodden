@@ -69,6 +69,18 @@ button:disabled {
   width: 29px;
   height: 29px;
 }
+.wordmark-with-home {
+  flex: 1;
+  min-height: 44px;
+  margin-block: -8px;
+}
+.home-label {
+  margin-left: auto;
+  font: bold 12px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .edition,
 .eyebrow,
 .dayline,
@@ -500,6 +512,11 @@ h2 {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 22px;
+}
+.result-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .result-card h2 {
   font-size: 34px;
@@ -1159,6 +1176,9 @@ h2 {
   .result-card h2 {
     margin-bottom: 0;
   }
+  .result-actions .copy-result {
+    padding-inline: 0;
+  }
   .result-intro,
   .return-note,
   .screen-result .footer,
@@ -1231,6 +1251,17 @@ h2 {
   .loading-state {
     min-height: auto;
     padding-top: 30px;
+  }
+}
+@media (max-height: 512px) and (max-width: 430px) {
+  .result-topline {
+    gap: 6px;
+  }
+  .result-topline .eyebrow {
+    display: none;
+  }
+  .result-topline h2 {
+    font-size: 22px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

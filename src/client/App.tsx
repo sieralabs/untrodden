@@ -22,6 +22,7 @@ import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 
 type Screen =
   'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
+type PracticeReturn = 'start' | 'result' | 'archive';
 
 export function App() {
   const postDate =
@@ -39,6 +40,8 @@ export function App() {
   const [locking, setLocking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [practice, setPractice] = useState<Puzzle | null>(null);
+  const [practiceReturn, setPracticeReturn] =
+    useState<PracticeReturn>('archive');
   const [practiceTime, setPracticeTime] = useState(0);
   const [practiceStart, setPracticeStart] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -50,6 +53,7 @@ export function App() {
   const startRequest = useRef<Promise<void> | null>(null);
   const submitting = useRef(false);
   const statsRequest = useRef(0);
+  const archiveRequest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   async function loadToday() {
@@ -213,20 +217,35 @@ export function App() {
     }
   }
 
-  async function beginPractice(date: string) {
-    const selected = await getPractice(date);
+  function beginPractice(selected: Puzzle, from: PracticeReturn) {
     setPractice(selected);
+    setPracticeReturn(from);
     setPracticeStart(null);
     setPath([]);
+    setHint(null);
+    setHintError('');
     setError('');
     setScreen('play');
   }
 
-  function backToArchive() {
+  function leavePractice() {
     setPractice(null);
     setPath([]);
-    setScreen('archive');
+    setScreen(practiceReturn);
   }
+
+  async function openArchivedPractice(date: string) {
+    const request = ++archiveRequest.current;
+    const selected = await getPractice(date);
+    if (request === archiveRequest.current) beginPractice(selected, 'archive');
+  }
+
+  const practiceBackLabel =
+    practiceReturn === 'archive'
+      ? 'Back to archive'
+      : practiceReturn === 'result'
+        ? 'Back to result'
+        : 'Back to daily trail';
 
   function openRankings(from: 'start' | 'result') {
     setRankReturn(from);
@@ -269,15 +288,19 @@ export function App() {
     setScreen(result ? 'result' : 'play');
   }
 
+  const showHome =
+    screen === 'result' || screen === 'archive' || screen === 'leaderboard';
+
   return (
     <main className={`trail screen-${screen}`}>
       <header className="masthead">
         <a
-          className="wordmark"
+          className={showHome ? 'wordmark wordmark-with-home' : 'wordmark'}
           href="#"
           onClick={(event) => {
             event.preventDefault();
             if (!locking && !hinting) {
+              archiveRequest.current++;
               setError('');
               if (practice) {
                 setPractice(null);
@@ -286,7 +309,7 @@ export function App() {
               setScreen('start');
             }
           }}
-          aria-label="UNTRODDEN home"
+          aria-label={showHome ? 'Back to home' : 'UNTRODDEN home'}
         >
           <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
             <path
@@ -297,8 +320,9 @@ export function App() {
             <path d="m9 19 2-4 5 8" stroke="currentColor" strokeWidth="2" />
           </svg>
           UNTRODDEN
+          {showHome && <span className="home-label">← Back to home</span>}
         </a>
-        <span className="edition">A DAILY PATH PUZZLE</span>
+        {!showHome && <span className="edition">A DAILY PATH PUZZLE</span>}
       </header>
       <div className="dayline">
         <span>
@@ -328,7 +352,7 @@ export function App() {
         <Archive
           today={puzzle.date}
           onBack={() => setScreen('start')}
-          onSelect={beginPractice}
+          onSelect={openArchivedPractice}
         />
       ) : screen === 'leaderboard' ? (
         <Rankings
@@ -346,8 +370,8 @@ export function App() {
             {formatDuration(practiceTime)}.
           </p>
           <p>Practice trails don’t count toward your streak or rank.</p>
-          <button className="action" onClick={backToArchive}>
-            Back to archive
+          <button className="action" onClick={leavePractice}>
+            {practiceBackLabel}
           </button>
         </section>
       ) : !practice && postDate && postDate !== puzzle.date ? (
@@ -374,12 +398,19 @@ export function App() {
               nobody else took<span className="rust">.</span>
             </h1>
             <p className="lede">
-              Go from START to SUMMIT and add up to {puzzle.target}.
+              {result ? (
+                <>
+                  Today’s trail is done — score {Math.round(result.rarityScore)}
+                  /100. <TrailClock start={null} date={result.date} />
+                </>
+              ) : (
+                <>Go from START to SUMMIT and add up to {puzzle.target}.</>
+              )}
             </p>
           </div>
           <div className="start-actions">
             <button className="action" onClick={() => void beginTrail()}>
-              {result ? 'Open daily trail' : 'Play'}
+              {result ? 'See result' : 'Play'}
               <span aria-hidden="true">↗</span>
             </button>
             <button
@@ -395,22 +426,25 @@ export function App() {
               Rankings
             </button>
           </div>
-          <TrailArt />
+          {result ? (
+            <button
+              className="text-button"
+              onClick={() => beginPractice(puzzle, 'start')}
+            >
+              Replay today (practice)
+            </button>
+          ) : (
+            <TrailArt />
+          )}
           <div className="expedition-ticket">
             <div>
               <span className="eyebrow">Today’s target</span>
               <strong>{puzzle.target}</strong>
             </div>
             <div className="ticket-copy">
-              {result ? (
-                <TrailClock start={null} date={puzzle.date} />
-              ) : (
-                <>
-                  A 5 × 5 landscape.
-                  <br />
-                  Your own way to the summit.
-                </>
-              )}
+              A 5 × 5 landscape.
+              <br />
+              Your own way to the summit.
             </div>
           </div>
           <section className="how-to" aria-labelledby="how-to-title">
@@ -442,8 +476,8 @@ export function App() {
               </h1>
             </div>
             {practice ? (
-              <button className="text-button" onClick={backToArchive}>
-                Back to archive
+              <button className="text-button" onClick={leavePractice}>
+                {practiceBackLabel}
               </button>
             ) : (
               <span className="map-label">
@@ -504,6 +538,7 @@ export function App() {
             result={result}
             puzzle={puzzle}
             postId={context?.postId}
+            onPractice={() => beginPractice(puzzle, 'result')}
           />
           <section className="community" aria-labelledby="community-title">
             <div className="section-heading">
