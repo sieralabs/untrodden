@@ -6,11 +6,13 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { generate, samplePuzzle } from '../shared/puzzle.ts';
+import { generate } from '../shared/puzzle.ts';
 import { createApp } from './app.ts';
+import { createGameStore } from './redis.ts';
+import { MemoryRedis } from './test-redis.ts';
 
 await test(
-  'built server starts and serves the API stubs without Reddit context',
+  'built server starts and uses Reddit request context to reject anonymous locks',
   { timeout: 10_000 },
   async (context) => {
     const entry = new URL('../../dist/server/index.cjs', import.meta.url);
@@ -34,39 +36,28 @@ await test(
       if (port) break;
     }
     assert.ok(port, 'The compiled server did not report a listening port');
-    const base = `http://127.0.0.1:${port}`;
-    const responses = [
-      ['/api/today', 'GET', samplePuzzle],
-      ['/api/lock', 'POST', { status: 'placeholder' }],
-      [
-        '/api/stats',
-        'GET',
-        {
-          date: samplePuzzle.date,
-          totalSolves: 0,
-          pathCounts: {},
-          cellCounts: Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]),
-        },
-      ],
-    ] as const;
-
-    for (const [path, method, expected] of responses) {
-      const response = await fetch(`${base}${path}`, {
-        method,
-        signal: AbortSignal.timeout(3_000),
-      });
-      assert.equal(response.status, 200, path);
-      assert.match(
-        response.headers.get('content-type') ?? '',
-        /^application\/json/
-      );
-      assert.deepEqual(await response.json(), expected, path);
-    }
+    const response = await fetch(`http://127.0.0.1:${port}/api/lock`, {
+      method: 'POST',
+      headers: { 'devvit-subreddit': 't5_smoke' },
+      signal: AbortSignal.timeout(3_000),
+    });
+    assert.equal(response.status, 401);
+    assert.match(
+      response.headers.get('content-type') ?? '',
+      /^application\/json/
+    );
+    assert.deepEqual(await response.json(), {
+      error: 'Sign in to lock a trail.',
+    });
   }
 );
 
 await test('route exceptions return 500 without breaking later requests', async (context) => {
-  const app = createApp();
+  const app = createApp({
+    store: createGameStore(new MemoryRedis()),
+    player: async () => undefined,
+    now: () => new Date('2026-12-06T12:00:00Z'),
+  });
   context.mock.method(console, 'error', () => {});
   app.get('/api/test-error', async () => {
     throw new Error('unexpected route failure');
