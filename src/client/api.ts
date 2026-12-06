@@ -1,4 +1,11 @@
-import type { DayStats, LockResult, Puzzle, Cell } from '../shared/types.ts';
+import type {
+  DailyRun,
+  DayStats,
+  Leaderboard,
+  LockResult,
+  Puzzle,
+  Cell,
+} from '../shared/types.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -35,3 +42,21 @@ export const lockTrail = (date: string, path: readonly Cell[]) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ date, path }),
   });
+
+const dateQuery = (date: string) => `?date=${encodeURIComponent(date)}`;
+export const getRun = (date: string) =>
+  request<DailyRun>(`/api/run${dateQuery(date)}`);
+export const startRun = (date: string) =>
+  request<DailyRun>(`/api/run${dateQuery(date)}`, { method: 'POST' });
+export const getHint = (date: string, path: readonly Cell[]) =>
+  request<Cell>('/api/hint', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date, path }),
+  });
+export const getArchive = (before: string) =>
+  request<string[]>(`/api/archive?before=${encodeURIComponent(before)}`);
+export const getPractice = (date: string) =>
+  request<Puzzle>(`/api/archive/${encodeURIComponent(date)}`);
+export const getLeaderboard = (date: string) =>
+  request<Leaderboard>(`/api/leaderboard${dateQuery(date)}`);

@@ -19,6 +19,27 @@ export type LockResult = {
   streak: number;
   pathCount: number;
   totalSolves: number;
+  elapsedMs?: number;
+  hinted?: boolean;
+  playerName?: string;
+};
+
+export type DailyRun = {
+  elapsedMs: number | null;
+  hinted: boolean;
+  result: LockResult | null;
+};
+
+export type LeaderboardEntry = {
+  rank: number;
+  username: string;
+  rarityScore: number;
+  elapsedMs: number;
+};
+
+export type Leaderboard = {
+  entries: LeaderboardEntry[];
+  ownRank: number | null;
 };
 
 export type DayStats = {

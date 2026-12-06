@@ -1,6 +1,7 @@
 import { context, reddit, redis } from '@devvit/web/server';
 import { Hono } from 'hono';
-import { pathKey, validatePath } from '../shared/puzzle.ts';
+import { nextHint, pathKey, validatePath } from '../shared/puzzle.ts';
+import { dayMs } from '../shared/time.ts';
 import type { Cell, LockResult } from '../shared/types.ts';
 import { applyTrailFlair } from './flair.ts';
 import { createGameStore, type Player } from './redis.ts';
@@ -33,6 +34,15 @@ const production: ApiDependencies = {
 };
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const dayChanged = { error: 'The daily puzzle has changed.' };
+
+function validDate(date: string) {
+  if (!datePattern.test(date)) return false;
+  const time = new Date(date);
+  return (
+    Number.isFinite(time.valueOf()) && time.toISOString().slice(0, 10) === date
+  );
+}
 
 function isCell(value: unknown): value is Cell {
   return (
@@ -45,7 +55,10 @@ function isCell(value: unknown): value is Cell {
   );
 }
 
-function parseLock(body: unknown): { date: string; path: Cell[] } | undefined {
+function parsePath(
+  body: unknown,
+  allowEmpty = false
+): { date: string; path: Cell[] } | undefined {
   if (
     typeof body !== 'object' ||
     body === null ||
@@ -54,7 +67,7 @@ function parseLock(body: unknown): { date: string; path: Cell[] } | undefined {
     !datePattern.test(body.date) ||
     !('path' in body) ||
     !Array.isArray(body.path) ||
-    body.path.length === 0 ||
+    (!allowEmpty && body.path.length === 0) ||
     body.path.length > 25 ||
     !body.path.every(isCell)
   ) {
@@ -81,14 +94,115 @@ export function createApi({
     request.json(await store.puzzle(today()))
   );
 
-  api.post('/lock', async (request) => {
+  api.get('/archive', (request) => {
+    const latest = today();
+    const before = request.req.query('before') ?? latest;
+    if (!validDate(before) || before > latest)
+      return request.json(
+        { error: 'Send a current or past archive date.' },
+        400
+      );
+    const dates = Array.from({ length: 7 }, (_, i) =>
+      new Date(Date.parse(before) - (i + 1) * dayMs).toISOString().slice(0, 10)
+    ).filter(validDate);
+    return request.json(dates);
+  });
+
+  api.get('/archive/:date', async (request) => {
+    const date = request.req.param('date');
+    if (!validDate(date) || date >= today())
+      return request.json(
+        { error: 'Only past trails are available for practice.' },
+        404
+      );
+    return request.json(await store.practice(date));
+  });
+
+  api.get('/run', async (request) => {
+    const date = request.req.query('date');
+    if (date !== today()) return request.json(dayChanged, 409);
+    const actor = await player();
+    return request.json(
+      actor
+        ? await store.run(date, actor.id, now().getTime())
+        : { elapsedMs: null, hinted: false, result: null }
+    );
+  });
+
+  api.post('/run', async (request) => {
+    const date = request.req.query('date');
+    const started = now();
+    if (date !== started.toISOString().slice(0, 10))
+      return request.json(dayChanged, 409);
+    const actor = await player();
+    if (!actor)
+      return request.json({ error: 'Sign in to time your daily trail.' }, 401);
+    const status = await store.updateRun(
+      date,
+      actor.id,
+      started.getTime(),
+      false
+    );
+    if (status === 'busy')
+      return request.json(
+        { error: 'Could not start the timer. Try again.' },
+        503
+      );
+    return request.json(await store.run(date, actor.id, now().getTime()));
+  });
+
+  api.post('/hint', async (request) => {
     const date = today();
+    const actor = await player();
+    if (!actor) return request.json({ error: 'Sign in to use a hint.' }, 401);
+    const submission = parsePath(
+      await request.req.json<unknown>().catch(() => undefined),
+      true
+    );
+    if (!submission)
+      return request.json({ error: 'Send the current trail.' }, 400);
+    if (submission.date !== date) return request.json(dayChanged, 409);
+    const cell = nextHint(await store.puzzle(date), submission.path);
+    if (!cell)
+      return request.json(
+        { error: 'No solution continues here. Try Undo and ask again.' },
+        422
+      );
+    const status = await store.updateRun(date, actor.id, now().getTime(), true);
+    if (status === 'busy')
+      return request.json(
+        { error: 'Could not check the hint. Try again.' },
+        503
+      );
+    if (status !== 'ok')
+      return request.json(
+        { error: 'A hint is no longer available for this trail.' },
+        409
+      );
+    return request.json(cell);
+  });
+
+  api.get('/leaderboard', async (request) => {
+    const current = today();
+    const date = request.req.query('date') ?? current;
+    if (!validDate(date) || date > current)
+      return request.json(
+        { error: 'Send a current or past puzzle date.' },
+        400
+      );
+    const actor = await player();
+    return request.json(await store.leaderboard(date, actor?.id));
+  });
+
+  api.post('/lock', async (request) => {
+    const received = now();
+    const date = received.toISOString().slice(0, 10);
     const actor = await player();
     if (!actor) {
       return request.json({ error: 'Sign in to lock a trail.' }, 401);
     }
 
-    const submission = parseLock(
+    const submission = parsePath(
       await request.req.json<unknown>().catch(() => undefined)
     );
     if (!submission) {
@@ -97,7 +211,6 @@ export function createApi({
         400
       );
     }
-    const dayChanged = { error: 'The daily puzzle has changed.' };
     if (submission.date !== date) {
       if (submission.date < date) {
         const receipt = await store.savedLock(submission.date, actor.id);
@@ -115,7 +228,12 @@ export function createApi({
         422
       );
     }
-    const lock = await store.lock(puzzle, actor, submission.path);
+    const lock = await store.lock(
+      puzzle,
+      actor,
+      submission.path,
+      received.getTime()
+    );
     if (lock.status === 'locked') {
       if (lock.created && updateFlair) {
         try {

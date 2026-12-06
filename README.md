@@ -52,6 +52,8 @@ Most daily puzzles have one answer. UNTRODDEN has many — and that changes the 
 - **Discoverer credit.** The first player to lock a trail is named on it for the day. It turns a solo puzzle into a race to find the path nobody else thought of.
 - **A community heatmap.** After you lock, the heatmap shades each square by how many solvers crossed it, marks your own trail, and reports how many distinct paths were discovered — "The paths we take" as a shared picture of the day's thinking.
 - **A real daily loop.** One trail per player per day, and a streak that counts consecutive UTC days solved. There is a reason to come back tomorrow.
+- **Archive and practice.** Play past trails from the archive, or replay today's board after locking it with **Practice today**. Practice shows your path, sum, and time without changing your daily result, streak, community heatmap, or rank.
+- **Daily rankings.** Rankings show the top ten eligible players and your own rank. Higher rarity comes first; faster times break ties. Trails that used a hint are not ranked.
 
 | Capability | Typical daily puzzle (Wordle-style) | UNTRODDEN |
 | :--- | :--- | :--- |
@@ -71,7 +73,9 @@ Most daily puzzles have one answer. UNTRODDEN has many — and that changes the 
 4. Tap **Lock trail**. Your rarity score, discoverer credit, streak, and trail frequency appear, along with the community heatmap.
 5. Come back tomorrow — a new grid, a new target, a new race for the rarest path.
 
-Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an earlier cell to retrace, or use **Reset trail**.
+Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an earlier cell to retrace, use **Undo** to remove the last step, or use **Reset trail** to clear the board.
+
+The timer starts when you select your first cell. If you get stuck, one hint per UTC day can point to the next cell on a valid continuation. **Copy result** lets you share your result without giving away the path.
 
 ---
 
@@ -80,6 +84,7 @@ Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an ear
 - **One puzzle per UTC day.** The grid and target are generated from a date seed, so the puzzle is identical for every player and changes at midnight UTC.
 - **One lock per player per day.** The server enforces it — the client cannot lock twice.
 - **Streaks count consecutive UTC days solved.** Miss a day and the streak resets to 1.
+- **Countdown to the next trail.** The result and the completed daily landing screen show how long remains until midnight UTC.
 - **A new post every day, automatically.** The app's scheduler posts the day's trail to the subreddit at 00:00 UTC (07:00 WIB). Moderators can also post it on demand from the subreddit menu ("Post today's trail").
 
 ---
@@ -104,10 +109,14 @@ A Hono server (TypeScript) behind a React client, running on Devvit with Redis a
 
 ```mermaid
 flowchart LR
-  UI["React client (App, Grid, ResultCard, Heatmap)"] -->|GET /api/today| API["Hono server (/api/*)"]
+  UI["React client (daily, archive, practice, rankings)"] -->|GET /api/today| API["Hono server (/api/*)"]
   UI -->|POST /api/lock| API
   UI -->|GET /api/stats| API
-  API --> Redis["Redis — puzzles, locks, trails, streaks"]
+  UI -->|GET /api/archive and /api/archive/:date| API
+  UI -->|GET and POST /api/run| API
+  UI -->|POST /api/hint| API
+  UI -->|GET /api/leaderboard| API
+  API --> Redis["Redis — puzzles, locks, trails, streaks, timers, hints, rankings"]
   API --> Puzzle["Seeded generator (shared/puzzle.ts)"]
   Scheduler["Scheduler — daily-post cron 0 0 * * *"] -->|POST /internal/cron/daily-post| API
   Menu["Subreddit menu — Post today's trail"] -->|POST /internal/menu/post-today| API
@@ -126,7 +135,7 @@ flowchart LR
 src/
   shared/          puzzle generation, seeded RNG, shared types
   server/          Hono app, /api routes, Redis store, scheduler, menu, triggers
-  client/          React app — App, Grid, ResultCard, Heatmap, TrailArt
+  client/          React app — App, Grid, result cards, archive, practice, rankings
 devvit.json        app config (post entry, server entry, scheduler, menu)
 assets/            icon.svg + splash.svg (placeholders)
 tools/             dev tooling

@@ -115,3 +115,58 @@ export function validatePath(puzzle: Puzzle, path: readonly Cell[]): boolean {
 export function pathKey(path: readonly Cell[]): string {
   return path.map(({ row, col }) => `${row},${col}`).join(';');
 }
+
+export function nextHint(
+  puzzle: Puzzle,
+  path: readonly Cell[]
+): Cell | undefined {
+  if (path.length === 0) return puzzle.start;
+  if (!sameCell(path[0]!, puzzle.start)) return undefined;
+  const visited = new Set<string>();
+  let sum = 0;
+  let previous: Cell | undefined;
+  for (const cell of path) {
+    const value = cellValue(puzzle, cell);
+    const key = pathKey([cell]);
+    if (
+      value === undefined ||
+      visited.has(key) ||
+      (previous &&
+        (sameCell(previous, puzzle.summit) ||
+          Math.abs(previous.row - cell.row) +
+            Math.abs(previous.col - cell.col) !==
+            1))
+    )
+      return undefined;
+    sum += value;
+    visited.add(key);
+    previous = cell;
+  }
+  if (sameCell(previous!, puzzle.summit)) return undefined;
+
+  function canFinish(cell: Cell, total: number): boolean {
+    const value = cellValue(puzzle, cell);
+    const key = pathKey([cell]);
+    if (
+      value === undefined ||
+      visited.has(key) ||
+      total + value > puzzle.target
+    )
+      return false;
+    const next = total + value;
+    if (sameCell(cell, puzzle.summit)) return next === puzzle.target;
+    visited.add(key);
+    const found = directions.some(({ row, col }) =>
+      canFinish({ row: cell.row + row, col: cell.col + col }, next)
+    );
+    visited.delete(key);
+    return found;
+  }
+
+  return directions
+    .map(({ row, col }) => ({
+      row: previous!.row + row,
+      col: previous!.col + col,
+    }))
+    .find((cell) => canFinish(cell, sum));
+}
