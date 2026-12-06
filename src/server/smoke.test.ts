@@ -93,11 +93,15 @@ await test(
     const entry = new URL('../../dist/client/index.html', import.meta.url);
     const dom = new JSDOM(await readFile(entry, 'utf8'));
     const { document } = dom.window;
+    const postData: { date?: string } = { date: '2026-12-06' };
     const globals = {
       window: dom.window,
       document,
       Element: dom.window.Element,
       MutationObserver: dom.window.MutationObserver,
+      location: new URL('https://untrodden.test/'),
+      addEventListener: dom.window.addEventListener.bind(dom.window),
+      devvit: { context: { postData } },
     };
     Object.assign(globalThis, globals);
     context.after(() => {
@@ -400,6 +404,8 @@ await test(
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
     await until(() => !!button('View your result'));
     context.mock.timers.setTime(new Date('2026-12-07T00:00:00Z').getTime());
+    // Unscoped local access can advance days; a dated Reddit post cannot.
+    delete postData.date;
     button('View your result').click();
     await until(() => !!document.querySelector('.board'));
     assert.equal(
@@ -432,5 +438,20 @@ await test(
       document.querySelectorAll('.heat-cell[data-level="0"]').length,
       25
     );
+    postData.date = '2026-12-06';
+    document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!document.querySelector('#closed-title'));
+    assert.match(
+      document.querySelector('#closed-title')?.textContent ?? '',
+      /2026-12-06/
+    );
+    assert.equal(
+      document.querySelector('time')?.getAttribute('datetime'),
+      postData.date
+    );
+    assert.equal(document.querySelector('.board'), null);
+    assert.equal(button('Start trail'), undefined);
+    assert.equal(button('Lock trail'), undefined);
+    assert.equal(lockRequests, 3);
   }
 );

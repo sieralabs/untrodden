@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { context } from '@devvit/web/client';
 import { validatePath } from '../shared/puzzle.ts';
 import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
 import { getStats, getToday, lockTrail } from './api.ts';
@@ -10,6 +11,10 @@ import { TrailArt } from './TrailArt.tsx';
 type Screen = 'start' | 'play' | 'result';
 
 export function App() {
+  const postDate =
+    typeof context?.postData?.date === 'string'
+      ? context.postData.date
+      : undefined;
   const [screen, setScreen] = useState<Screen>('start');
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [path, setPath] = useState<readonly Cell[]>([]);
@@ -173,7 +178,11 @@ export function App() {
         <span>
           <span className="status-dot" /> DAILY EXPEDITION
         </span>
-        {puzzle && <time dateTime={puzzle.date}>{puzzle.date} · UTC</time>}
+        {puzzle && (
+          <time dateTime={postDate ?? puzzle.date}>
+            {postDate ?? puzzle.date} · UTC
+          </time>
+        )}
       </div>
       {loading ? (
         <section className="loading-state" aria-live="polite">
@@ -187,6 +196,17 @@ export function App() {
           <button className="action" onClick={() => void loadToday()}>
             Try again <span aria-hidden="true">↗</span>
           </button>
+        </section>
+      ) : postDate && postDate !== puzzle.date ? (
+        <section className="loading-state" aria-labelledby="closed-title">
+          <p className="eyebrow">Daily trail closed</p>
+          <h1 id="closed-title" ref={heading} tabIndex={-1}>
+            This trail belongs to {postDate}.
+          </h1>
+          <p>
+            Each post holds one UTC day’s trail. Open today’s UNTRODDEN post to
+            play the current puzzle.
+          </p>
         </section>
       ) : screen === 'start' ? (
         <section className="start-content">
