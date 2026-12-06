@@ -6,6 +6,7 @@ export function rarityScore(pathCount: number, totalSolves: number): number {
 }
 
 export function nextStreak(date: string, previous?: Streak): Streak {
+  if (previous?.date === date) return previous;
   const yesterday = new Date(date);
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
   return {

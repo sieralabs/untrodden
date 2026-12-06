@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { generate, pathKey } from '../shared/puzzle.ts';
 import type { Cell, DayStats, LockResult } from '../shared/types.ts';
+import type { ApiDependencies } from './api.ts';
 import { createApp } from './app.ts';
 import { createGameStore, redisKeys } from './redis.ts';
 import { MemoryRedis } from './test-redis.ts';
@@ -26,7 +27,7 @@ const trail = cells([
 const alternate = trail.map(({ row, col }) => ({ row: col, col: row }));
 const grid = Array.from({ length: 5 }, () => Array<number>(5).fill(1));
 
-async function fixture() {
+async function fixture(updateFlair?: ApiDependencies['updateFlair']) {
   const redis = new MemoryRedis();
   const store = createGameStore(redis);
   let now = new Date(`${date}T12:00:00Z`);
@@ -38,7 +39,12 @@ async function fixture() {
   }
   const board = await useDay(date);
   const app = (player?: typeof alice) =>
-    createApp({ store, now: () => now, player: async () => player });
+    createApp({
+      store,
+      now: () => now,
+      player: async () => player,
+      updateFlair,
+    });
   const submit = (
     player: typeof alice | undefined,
     path: readonly Cell[] = trail,
@@ -189,7 +195,8 @@ await test('lock scores against recorded solves, credits the original discoverer
 });
 
 await test('concurrent locks preserve unique user locks, counts, and the first discoverer', async () => {
-  const { redis, result, stats, submit } = await fixture();
+  const updateFlair = mock.fn(async (_user: string, _result: LockResult) => {});
+  const { redis, result, stats, submit } = await fixture(updateFlair);
   const [a, repeat, b] = await Promise.all([
     result(submit(alice)),
     result(submit(alice)),
@@ -197,6 +204,19 @@ await test('concurrent locks preserve unique user locks, counts, and the first d
   ]);
   assert.ok(redis.conflicts > 0);
   assert.deepEqual(a, repeat);
+  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+    [alice.id]: '1',
+    [bob.id]: '1',
+  });
+  assert.deepEqual(
+    updateFlair.mock.calls
+      .map(({ arguments: args }) => args)
+      .sort(([user], [other]) => user.localeCompare(other)),
+    [
+      [alice.username, a],
+      [bob.username, b],
+    ]
+  );
   assert.deepEqual([a.totalSolves, b.totalSolves].sort(), [1, 2]);
   const first = a.totalSolves === 1 ? alice.username : bob.username;
   assert.equal(a.discoverer, first);
@@ -206,6 +226,20 @@ await test('concurrent locks preserve unique user locks, counts, and the first d
   assert.equal(day.totalSolves, 2);
   assert.equal(day.pathCounts[pathKey(trail)], 2);
   assert.equal(day.cellCounts[0]?.[0], 2);
+});
+
+await test('a flair failure does not change a successful lock or its repeat receipt', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const updateFlair = mock.fn(async () => {
+    throw new Error('Flair unavailable');
+  });
+  const { redis, result, submit } = await fixture(updateFlair);
+  const first = await result(submit(alice));
+  assert.deepEqual(await result(submit(alice)), first);
+  assert.equal(updateFlair.mock.callCount(), 1);
+  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+    [alice.id]: '1',
+  });
 });
 
 await test('streaks increment on consecutive UTC days, reset after gaps, and do not leak day stats', async () => {

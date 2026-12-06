@@ -20,3 +20,8 @@ await test('a streak continues across the UTC year boundary and resets after a m
     count: 1,
   });
 });
+
+await test('relocking a replacement trail on the same UTC day preserves the streak', () => {
+  const streak = { date: '2027-01-01', count: 8 };
+  assert.deepEqual(nextStreak(streak.date, streak), streak);
+});

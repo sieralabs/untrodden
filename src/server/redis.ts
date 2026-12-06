@@ -10,11 +10,20 @@ export const redisKeys = {
   user: (date: string, userId: string) => `day:${date}:user:${userId}`,
   streak: (userId: string) => `user:${userId}:streak`,
   cells: (date: string) => `day:${date}:cells`,
+  participants: (date: string) => `day:${date}:participants`,
+  post: (date: string) => `day:${date}:post`,
+  postDate: (postId: string) => `post:${postId}:date`,
+  postDeleted: (postId: string) => `post:${postId}:deleted`,
+  commentDeleted: (commentId: string) => `comment:${commentId}:deleted`,
+  postLease: (date: string) => `day:${date}:post-lease`,
+  guide: (postId: string) => `post:${postId}:guide`,
+  shares: (postId: string) => `post:${postId}:shares`,
 };
 
 type RedisTransaction = {
   multi(): Promise<void>;
   mSet(values: Record<string, string>): Promise<unknown>;
+  hSet(key: string, fields: Record<string, string>): Promise<unknown>;
   exec(): Promise<unknown[] | null>;
   discard(): Promise<void>;
 };
@@ -88,11 +97,12 @@ export function createGameStore(redis: RedisStorage) {
     const paths = redisKeys.paths(date);
     const first = redisKeys.first(date);
     const cells = redisKeys.cells(date);
+    const participants = redisKeys.participants(date);
     const keys = [user, streak, paths, first, cells];
     const key = pathKey(path);
 
     for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await redis.watch(...keys);
+      const transaction = await redis.watch(...keys, participants);
       let executed = false;
       try {
         await transaction.multi();
@@ -141,9 +151,10 @@ export function createGameStore(redis: RedisStorage) {
           [first]: JSON.stringify(discoverers),
           [cells]: JSON.stringify(cellCounts),
         });
+        await transaction.hSet(participants, { [player.id]: '1' });
         const replies = await transaction.exec();
         executed = true;
-        if (replies?.[0] === 'OK') {
+        if (replies?.[0] === 'OK' && typeof replies[1] === 'number') {
           return { status: 'locked', result, created: true };
         }
         if (replies?.length) throw new Error('Unable to commit trail');
