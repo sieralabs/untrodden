@@ -47,12 +47,14 @@ export function App() {
   const [practiceTime, setPracticeTime] = useState(0);
   const [practiceStart, setPracticeStart] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [timerError, setTimerError] = useState('');
   const [hintUsed, setHintUsed] = useState(false);
   const [hint, setHint] = useState<Cell | null>(null);
   const [hintError, setHintError] = useState('');
   const [hinting, setHinting] = useState(false);
   const [rankReturn, setRankReturn] = useState<'start' | 'result'>('start');
-  const startRequest = useRef<Promise<void> | null>(null);
+  const startRequest = useRef<Promise<boolean> | null>(null);
+  const startFailed = useRef(false);
   const submitting = useRef(false);
   const statsRequest = useRef(0);
   const archiveRequest = useRef(0);
@@ -150,8 +152,18 @@ export function App() {
     submitting.current = true;
     setLocking(true);
     setError('');
+    setTimerError('');
     try {
-      await startRequest.current;
+      if (
+        startRequest.current
+          ? !(await startRequest.current)
+          : startedAt === null
+      ) {
+        setTimerError(
+          'Your time wasn’t recorded. Reset your trail to try again.'
+        );
+        return;
+      }
       const locked = await lockTrail(puzzle.date, path);
       if (
         locked.date !== puzzle.date ||
@@ -192,15 +204,31 @@ export function App() {
     setDailyPath(next);
     setHint(null);
     setHintError('');
-    if (!next.length) return;
+    if (!next.length) {
+      if (startFailed.current) {
+        startFailed.current = false;
+        startRequest.current = null;
+        setStartedAt(null);
+        setTimerError('');
+      }
+      return;
+    }
     if (puzzle && startedAt === null && !startRequest.current) {
       setStartedAt(Date.now());
-      startRequest.current = startRun(puzzle.date)
+      const request = startRun(puzzle.date)
+        .catch(() => getRun(puzzle.date))
         .then((run) => {
-          if (run.elapsedMs !== null) setStartedAt(Date.now() - run.elapsedMs);
-          if (run.hinted) setHintUsed(true);
+          if (run.elapsedMs === null) return false;
+          if (startRequest.current === request)
+            setStartedAt(Date.now() - run.elapsedMs);
+          return true;
         })
-        .catch(() => {});
+        .catch(() => false)
+        .then((recorded) => {
+          if (startRequest.current === request) startFailed.current = !recorded;
+          return recorded;
+        });
+      startRequest.current = request;
     }
   }
 
@@ -274,6 +302,8 @@ export function App() {
         setDailyPath([]);
         setStartedAt(null);
         startRequest.current = null;
+        startFailed.current = false;
+        setTimerError('');
         setHintUsed(false);
         setHint(null);
         setHintError('');
@@ -553,6 +583,7 @@ export function App() {
             }
             hint={practice ? null : hint}
             hintError={practice ? '' : hintError}
+            notice={practice ? '' : timerError}
           />
           {error && (
             <p className="error" role="alert">

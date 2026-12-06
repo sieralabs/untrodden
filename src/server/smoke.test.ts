@@ -148,6 +148,7 @@ await test(
     let todayRequests = 0;
     let lockRequests = 0;
     let startRequests = 0;
+    let failStart = true;
     let statsRequests = 0;
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
@@ -174,7 +175,10 @@ await test(
           });
         }
         if (url.startsWith('/api/run?date=')) {
-          if (init?.method === 'POST') startRequests++;
+          if (init?.method === 'POST') {
+            startRequests++;
+            if (failStart) return Response.json({}, { status: 503 });
+          }
           return Response.json({
             elapsedMs: init?.method === 'POST' ? 0 : null,
             hinted: false,
@@ -376,6 +380,13 @@ await test(
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     assert.equal(button('Lock trail').disabled, false);
+    button('Lock trail').click();
+    await until(() =>
+      document.body.textContent!.includes('Your time wasn’t recorded')
+    );
+    assert.equal(lockRequests, 0);
+    failStart = false;
+    const failedStartRequests = startRequests;
     button('Reset trail').click();
     await until(() => !document.querySelector('[aria-pressed="true"]'));
 
@@ -406,6 +417,7 @@ await test(
     button('Play').click();
     await until(() => !!button('Lock trail'));
     assert.equal(cell(0, 1).getAttribute('aria-pressed'), 'true');
+    assert.equal(startRequests, failedStartRequests + 1);
     for (const { row, col } of solution.slice(2)) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');

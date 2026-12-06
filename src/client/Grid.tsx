@@ -12,6 +12,7 @@ export function Grid({
   toolbar,
   hint,
   hintError,
+  notice,
 }: {
   puzzle: Puzzle;
   path: readonly Cell[];
@@ -20,6 +21,7 @@ export function Grid({
   toolbar: ReactNode;
   hint: Cell | null;
   hintError: string;
+  notice: string;
 }) {
   const selected = path.map(({ row, col }) => `${row},${col}`);
   const pendingPath = useRef(path);
@@ -150,16 +152,19 @@ export function Grid({
         <p
           id="grid-help"
           role="status"
-          data-rejected={Boolean(feedback || hintError)}
-          data-awaiting-start={!path.length && !feedback && !hint && !hintError}
+          data-rejected={Boolean(feedback || hintError || notice)}
+          data-awaiting-start={
+            !path.length && !feedback && !hint && !hintError && !notice
+          }
         >
-          {feedback?.message ??
-            (hintError ||
-              (hint
-                ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
-                : path.length
-                  ? 'Drag or tap neighboring cells.'
-                  : 'Tap START, then drag to SUMMIT.'))}
+          {notice ||
+            feedback?.message ||
+            hintError ||
+            (hint
+              ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
+              : path.length
+                ? 'Drag or tap neighboring cells.'
+                : 'Tap START, then drag to SUMMIT.')}
         </p>
         {toolbar}
       </div>
