@@ -283,6 +283,10 @@ export function createGameStore(redis: RedisStorage) {
           return { status: 'day_changed' };
         }
 
+        const state = read<RunState>(attemptState);
+        if (!state || state.started === null || state.started > now)
+          return { status: 'timer_pending' };
+
         const currentStreak = nextStreak(date, previousStreak);
         const pathCounts = read<Record<string, number>>(counts) ?? {};
         const discoverers = read<Record<string, string>>(firsts) ?? {};
@@ -307,18 +311,10 @@ export function createGameStore(redis: RedisStorage) {
           streak: currentStreak.count,
           pathCount,
           totalSolves,
+          elapsedMs: Math.min(dayMs, now - state.started),
+          playerName: player.username,
         };
-        const state = read<RunState>(attemptState);
-        if (state) {
-          if (state.started !== null && state.started > now)
-            return { status: 'timer_pending' };
-          const time = elapsed(state, now);
-          if (time !== null) {
-            result.elapsedMs = time;
-            result.playerName = player.username;
-          }
-          if (state.hinted) result.hinted = true;
-        }
+        if (state.hinted) result.hinted = true;
 
         await transaction.mSet({
           [user]: JSON.stringify(result),
