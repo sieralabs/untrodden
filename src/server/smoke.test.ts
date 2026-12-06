@@ -159,6 +159,7 @@ await test(
     let loseTimerConfirmation = false;
     let readCommittedTimer = false;
     let signedOut = false;
+    let timerRemoved = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -209,6 +210,11 @@ await test(
             date: servedDate,
             path: solution,
           });
+          if (timerRemoved)
+            return Response.json(
+              { error: 'Your timer is not ready. Please try again.' },
+              { status: 425 }
+            );
           if (expiredSubmission)
             return Response.json(
               { error: 'The daily puzzle has changed.' },
@@ -735,6 +741,23 @@ await test(
     signedOut = false;
     button('Reset trail').click();
     await until(() => !document.querySelector('[aria-pressed="true"]'));
+
+    // Cleanup can delete a timer after the client has recorded its start.
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    timerRemoved = true;
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Your timer is not ready.'));
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Your time wasn’t recorded'));
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
+    timerRemoved = false;
+    const startsBeforeResetRetry = startRequests;
     loseTimerConfirmation = true;
     for (const { row, col } of solution) {
       cell(row, col).click();
@@ -744,7 +767,8 @@ await test(
     await until(() =>
       document.body.textContent!.includes('Your time wasn’t recorded')
     );
-    assert.equal(lockRequests, locksBeforeTimerRollover);
+    assert.equal(startRequests, startsBeforeResetRetry + 1);
+    assert.equal(lockRequests, locksBeforeTimerRollover + 1);
     assert.equal(
       document.querySelectorAll('[aria-pressed="true"]').length,
       solution.length
@@ -769,6 +793,6 @@ await test(
     assert.equal(document.querySelector('.board'), null);
     assert.equal(button('Play'), undefined);
     assert.equal(button('Lock trail'), undefined);
-    assert.equal(lockRequests, 5);
+    assert.equal(lockRequests, 6);
   }
 );

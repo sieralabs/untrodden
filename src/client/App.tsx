@@ -199,7 +199,9 @@ export function App() {
         return;
       }
       if (cause instanceof ApiError && cause.status === 425) {
-        setTimerError(cause.message);
+        startRequest.current = Promise.resolve('failed');
+        startFailed.current = true;
+        setTimerError('Your timer is not ready. Retry locking or reset your trail.');
         return;
       }
       setError(
