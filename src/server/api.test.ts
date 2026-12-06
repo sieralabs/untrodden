@@ -204,7 +204,7 @@ await test('a lock received before its timer started does not save a zero-time r
 });
 
 await test('lock requires a timer even if a hint has already been used', async () => {
-  const { app, redis, result, start, stats, submit } = await fixture();
+  const { app, board, redis, result, start, store, submit } = await fixture();
   assert.equal((await submit(alice)).status, 425);
   const hint = await app(alice).request('/api/hint', {
     method: 'POST',
@@ -213,7 +213,7 @@ await test('lock requires a timer even if a hint has already been used', async (
   assert.equal(hint.status, 200);
   assert.equal((await submit(alice)).status, 425);
   assert.equal(await redis.get(redisKeys.user(date, alice.id)), undefined);
-  assert.equal((await stats()).totalSolves, 0);
+  assert.equal((await store.stats(board)).totalSolves, 0);
   await start(alice);
   const receipt = await result(submit(alice));
   assert.equal(receipt.elapsedMs, 0);
