@@ -29,7 +29,8 @@ export type RedisStorage = {
 export type Player = { id: string; username: string };
 
 type LockOutcome =
-  { status: 'locked'; result: LockResult } | { status: 'day_changed' | 'busy' };
+  | { status: 'locked'; result: LockResult; created: boolean }
+  | { status: 'day_changed' | 'busy' };
 
 function read<T>(value: string | null | undefined): T | undefined {
   return value == null ? undefined : (JSON.parse(value) as T);
@@ -91,7 +92,9 @@ export function createGameStore(redis: RedisStorage) {
         const [saved, previous, counts, firsts, visits] =
           await redis.mGet(keys);
         const existing = read<LockResult>(saved);
-        if (existing) return { status: 'locked', result: existing };
+        if (existing) {
+          return { status: 'locked', result: existing, created: false };
+        }
 
         const previousStreak = read<Streak>(previous);
         if (previousStreak && previousStreak.date > date) {
@@ -133,7 +136,9 @@ export function createGameStore(redis: RedisStorage) {
         });
         const replies = await transaction.exec();
         executed = true;
-        if (replies[0] === 'OK') return { status: 'locked', result };
+        if (replies[0] === 'OK') {
+          return { status: 'locked', result, created: true };
+        }
         if (replies.length !== 0) throw new Error('Unable to commit trail');
       } finally {
         if (!executed) await transaction.discard();

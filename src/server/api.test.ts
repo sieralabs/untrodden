@@ -199,3 +199,20 @@ await test('streaks increment on consecutive UTC days, reset after gaps, and do 
   await useDay('2026-12-09');
   assert.equal((await result(submit(alice))).streak, 1);
 });
+
+await test('only the transaction that creates a lock reports it as new', async () => {
+  const { board, redis } = await fixture();
+  const store = createGameStore(redis);
+  const outcomes = await Promise.all([
+    store.lock(board, alice, trail),
+    store.lock(board, alice, alternate),
+  ]);
+  const created = outcomes.find(
+    (outcome) => outcome.status === 'locked' && outcome.created
+  );
+  assert.ok(created && created.status === 'locked');
+  assert.deepEqual(
+    outcomes.filter((outcome) => outcome !== created),
+    [{ status: 'locked', result: created.result, created: false }]
+  );
+});
