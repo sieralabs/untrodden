@@ -24,6 +24,7 @@ import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 type Screen =
   'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
 type PracticeReturn = 'start' | 'result' | 'archive';
+type TimerStart = 'recorded' | 'failed' | 'day_changed';
 
 export function App() {
   const postDate =
@@ -53,7 +54,7 @@ export function App() {
   const [hintError, setHintError] = useState('');
   const [hinting, setHinting] = useState(false);
   const [rankReturn, setRankReturn] = useState<'start' | 'result'>('start');
-  const startRequest = useRef<Promise<boolean> | null>(null);
+  const startRequest = useRef<Promise<TimerStart> | null>(null);
   const startFailed = useRef(false);
   const submitting = useRef(false);
   const statsRequest = useRef(0);
@@ -154,11 +155,14 @@ export function App() {
     setError('');
     setTimerError('');
     try {
-      if (
-        startRequest.current
-          ? !(await startRequest.current)
-          : startedAt === null
-      ) {
+      const timer = startRequest.current
+        ? await startRequest.current
+        : startedAt === null ? 'failed' : 'recorded';
+      if (timer === 'day_changed') {
+        await beginTrail(true);
+        return;
+      }
+      if (timer === 'failed') {
         setTimerError(
           'Your time wasn’t recorded. Reset your trail to try again.'
         );
@@ -220,17 +224,25 @@ export function App() {
     if (puzzle && startedAt === null && !startRequest.current) {
       setStartedAt(Date.now());
       const request = startRun(puzzle.date)
-        .catch(() => getRun(puzzle.date))
-        .then((run) => {
-          if (run.elapsedMs === null) return false;
+        .catch((cause) => {
+          if (cause instanceof ApiError && cause.status === 409) throw cause;
+          return getRun(puzzle.date);
+        })
+        .then((run): TimerStart => {
+          if (run.elapsedMs === null) return 'failed';
           if (startRequest.current === request)
             setStartedAt(Date.now() - run.elapsedMs);
-          return true;
+          return 'recorded';
         })
-        .catch(() => false)
-        .then((recorded) => {
-          if (startRequest.current === request) startFailed.current = !recorded;
-          return recorded;
+        .catch((cause): TimerStart =>
+          cause instanceof ApiError && cause.status === 409
+            ? 'day_changed'
+            : 'failed'
+        )
+        .then((status) => {
+          if (startRequest.current === request)
+            startFailed.current = status === 'failed';
+          return status;
         });
       startRequest.current = request;
     }
@@ -289,30 +301,34 @@ export function App() {
     setScreen('leaderboard');
   }
 
+  function resetDailyTrail() {
+    statsRequest.current++;
+    setRefreshing(false);
+    setStatsError('');
+    setDailyPath([]);
+    setStartedAt(null);
+    startRequest.current = null;
+    startFailed.current = false;
+    setTimerError('');
+    setHintUsed(false);
+    setHint(null);
+    setHintError('');
+    setResult(null);
+    setStats(null);
+  }
+
   async function beginTrail(forceReload = false) {
     if (forceReload || puzzle?.date !== new Date().toISOString().slice(0, 10)) {
       setLoading(true);
       setError('');
       if (forceReload) {
+        resetDailyTrail();
         setPuzzle(null);
-        setDailyPath([]);
       }
       try {
         const daily = await getToday();
-        statsRequest.current++;
-        setRefreshing(false);
-        setStatsError('');
+        if (!forceReload) resetDailyTrail();
         setPuzzle(daily);
-        setDailyPath([]);
-        setStartedAt(null);
-        startRequest.current = null;
-        startFailed.current = false;
-        setTimerError('');
-        setHintUsed(false);
-        setHint(null);
-        setHintError('');
-        setResult(null);
-        setStats(null);
         setScreen('play');
       } catch {
         setError(

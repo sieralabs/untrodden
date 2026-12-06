@@ -153,6 +153,7 @@ await test(
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
     let expiredSubmission = false;
+    let expiredTimer = false;
     let failNextToday = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
@@ -177,6 +178,11 @@ await test(
         if (url.startsWith('/api/run?date=')) {
           if (init?.method === 'POST') {
             startRequests++;
+            if (expiredTimer)
+              return Response.json(
+                { error: 'The daily puzzle has changed.' },
+                { status: 409 }
+              );
             if (failStart) return Response.json({}, { status: 503 });
           }
           return Response.json({
@@ -684,13 +690,31 @@ await test(
     assert.ok(document.querySelector('.board'));
     assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
 
-    // The same refusal on a dated post closes it instead of swapping its trail.
-    postData.date = '2026-12-09';
+    // The first move on an expired board follows the same recovery without locking.
+    expiredTimer = true;
+    serverDateOverride = '2026-12-10';
     for (const { row, col } of solution) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
-    serverDateOverride = '2026-12-10';
+    const locksBeforeTimerRollover = lockRequests;
+    button('Lock trail').click();
+    await until(
+      () =>
+        document.querySelector('time')?.getAttribute('datetime') ===
+        '2026-12-10'
+    );
+    assert.equal(lockRequests, locksBeforeTimerRollover);
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+
+    // A lock refusal on a dated post closes it instead of swapping its trail.
+    expiredTimer = false;
+    postData.date = '2026-12-10';
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    serverDateOverride = '2026-12-11';
     failNextToday = true;
     button('Lock trail').click();
     await until(() => !!button('Try again'));
@@ -700,7 +724,7 @@ await test(
     await until(() => !!document.querySelector('#closed-title'));
     assert.match(
       document.querySelector('#closed-title')?.textContent ?? '',
-      /2026-12-09/
+      /2026-12-10/
     );
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
