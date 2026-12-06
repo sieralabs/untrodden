@@ -148,6 +148,9 @@ await test(
     let todayRequests = 0;
     let lockRequests = 0;
     let statsRequests = 0;
+    let servedDate = daily.date;
+    let serverDateOverride: string | undefined;
+    let expiredSubmission = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -157,18 +160,25 @@ await test(
         if (url === '/api/today') {
           todayRequests++;
           if (todayRequests === 1) throw new Error('Offline');
+          servedDate =
+            serverDateOverride ?? new Date().toISOString().slice(0, 10);
           return Response.json({
             ...daily,
-            date: new Date().toISOString().slice(0, 10),
+            date: servedDate,
           });
         }
         if (url === '/api/lock') {
           lockRequests++;
           assert.equal(init?.method, 'POST');
           assert.deepEqual(JSON.parse(String(init?.body)), {
-            date: new Date().toISOString().slice(0, 10),
+            date: servedDate,
             path: solution,
           });
+          if (expiredSubmission)
+            return Response.json(
+              { error: 'The daily puzzle has changed.' },
+              { status: 409 }
+            );
           // Keep the request in flight to verify duplicate submissions are suppressed.
           await delay(30);
           return lockRequests === 1
@@ -438,12 +448,39 @@ await test(
       document.querySelectorAll('.heat-cell[data-level="0"]').length,
       25
     );
-    postData.date = '2026-12-06';
+    // A server-side date refusal recovers even if the local clock is behind.
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!button('View your result'));
+    context.mock.timers.setTime(new Date('2026-12-08T00:00:00Z').getTime());
+    button('View your result').click();
+    await until(() => !!document.querySelector('.board'));
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    serverDateOverride = '2026-12-09';
+    expiredSubmission = true;
+    button('Lock trail').click();
+    await until(
+      () =>
+        document.querySelector('time')?.getAttribute('datetime') ===
+        '2026-12-09'
+    );
+    assert.ok(document.querySelector('.board'));
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+
+    // The same refusal on a dated post closes it instead of swapping its trail.
+    postData.date = '2026-12-09';
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    serverDateOverride = '2026-12-10';
+    button('Lock trail').click();
     await until(() => !!document.querySelector('#closed-title'));
     assert.match(
       document.querySelector('#closed-title')?.textContent ?? '',
-      /2026-12-06/
+      /2026-12-09/
     );
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
@@ -452,6 +489,6 @@ await test(
     assert.equal(document.querySelector('.board'), null);
     assert.equal(button('Start trail'), undefined);
     assert.equal(button('Lock trail'), undefined);
-    assert.equal(lockRequests, 3);
+    assert.equal(lockRequests, 5);
   }
 );

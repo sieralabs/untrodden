@@ -1,5 +1,14 @@
 import type { DayStats, LockResult, Puzzle, Cell } from '../shared/types.ts';
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -9,8 +18,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const body = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
-    throw new Error(
-      body?.error || 'The trail service is unavailable. Please try again.'
+    throw new ApiError(
+      body?.error || 'The trail service is unavailable. Please try again.',
+      response.status
     );
   }
   return response.json() as Promise<T>;

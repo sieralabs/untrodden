@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { context } from '@devvit/web/client';
 import { validatePath } from '../shared/puzzle.ts';
 import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
-import { getStats, getToday, lockTrail } from './api.ts';
+import { ApiError, getStats, getToday, lockTrail } from './api.ts';
 import { Grid } from './Grid.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { Heatmap } from './Heatmap.tsx';
@@ -107,6 +107,10 @@ export function App() {
       setScreen('result');
       void refreshStats(locked.date);
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        await beginTrail(true);
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -120,8 +124,8 @@ export function App() {
 
   const valid = puzzle ? validatePath(puzzle, path) : false;
 
-  async function beginTrail() {
-    if (puzzle?.date !== new Date().toISOString().slice(0, 10)) {
+  async function beginTrail(forceReload = false) {
+    if (forceReload || puzzle?.date !== new Date().toISOString().slice(0, 10)) {
       setLoading(true);
       setError('');
       try {
