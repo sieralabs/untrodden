@@ -6,11 +6,18 @@ import { Heatmap } from './Heatmap.tsx';
 
 type Screen = 'start' | 'play' | 'result';
 
+function todayPuzzle() {
+  return generate(new Date().toISOString().slice(0, 10));
+}
+
 export function App() {
   const [screen, setScreen] = useState<Screen>('start');
-  const [puzzle] = useState(() =>
-    generate(new Date().toISOString().slice(0, 10))
-  );
+  const [puzzle, setPuzzle] = useState(todayPuzzle);
+
+  function openDailyScreen(nextScreen: 'start' | 'play') {
+    setPuzzle(todayPuzzle());
+    setScreen(nextScreen);
+  }
 
   return (
     <main className="trail">
@@ -24,7 +31,7 @@ export function App() {
           <p>
             Today’s target: <strong>{puzzle.target}</strong>
           </p>
-          <button className="action" onClick={() => setScreen('play')}>
+          <button className="action" onClick={() => openDailyScreen('play')}>
             Start trail
           </button>
         </>
@@ -46,7 +53,7 @@ export function App() {
         <>
           <ResultCard />
           <Heatmap />
-          <button className="action" onClick={() => setScreen('start')}>
+          <button className="action" onClick={() => openDailyScreen('start')}>
             Back to start
           </button>
         </>

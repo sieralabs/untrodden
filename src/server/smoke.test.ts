@@ -82,6 +82,8 @@ await test(
   'built client renders Start, Play, and Result',
   { timeout: 10_000 },
   async (context) => {
+    const beforeMidnight = new Date('2026-12-06T23:59:59.000Z');
+    context.mock.timers.enable({ apis: ['Date'], now: beforeMidnight });
     const entry = new URL('../../dist/client/index.html', import.meta.url);
     const html = await readFile(entry, 'utf8');
     const dom = new JSDOM(html);
@@ -227,5 +229,19 @@ await test(
     assert.equal(result.textContent, 'Trail result');
     assert.match(document.body.textContent ?? '', /Sample result — not scored/);
     assert.equal(document.querySelectorAll('.heatmap span').length, 25);
+
+    const back = await find<HTMLButtonElement>('.action');
+    back.click();
+    const newTrail = await find<HTMLButtonElement>('main > p + .action');
+    assert.equal(newTrail.textContent, 'Start trail');
+    context.mock.timers.setTime(beforeMidnight.getTime() + 1_000);
+    const tomorrow = generate('2026-12-07');
+    newTrail.click();
+    await find('.board');
+    assert.equal(document.querySelector('time')?.textContent, tomorrow.date);
+    assert.equal(
+      document.querySelector('strong')?.textContent,
+      String(tomorrow.target)
+    );
   }
 );
