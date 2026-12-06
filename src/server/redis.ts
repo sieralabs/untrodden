@@ -1,6 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { generate, pathKey } from '../shared/puzzle.ts';
-import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
+import { dayMs } from '../shared/time.ts';
+import type {
+  Cell,
+  DailyRun,
+  DayStats,
+  Leaderboard,
+  LockResult,
+  Puzzle,
+} from '../shared/types.ts';
 import { nextStreak, rarityScore, type Streak } from './scoring.ts';
 
 export const redisKeys = {
@@ -18,12 +27,19 @@ export const redisKeys = {
   postLease: (date: string) => `day:${date}:post-lease`,
   guide: (postId: string) => `post:${postId}:guide`,
   shares: (postId: string) => `post:${postId}:shares`,
+  run: (date: string, userId: string) => `day:${date}:run:${userId}`,
+  leaderboard: (date: string) => `day:${date}:leaderboard`,
 };
 
 type RedisTransaction = {
   multi(): Promise<void>;
   mSet(values: Record<string, string>): Promise<unknown>;
   hSet(key: string, fields: Record<string, string>): Promise<unknown>;
+  zAdd(
+    key: string,
+    member: { score: number; member: string }
+  ): Promise<unknown>;
+  expire(key: string, seconds: number): Promise<unknown>;
   exec(): Promise<unknown[] | null>;
   discard(): Promise<void>;
 };
@@ -33,9 +49,16 @@ export type RedisStorage = {
   set(key: string, value: string, options: { nx: true }): Promise<unknown>;
   mGet(keys: string[]): Promise<(string | null)[]>;
   watch(...keys: string[]): Promise<RedisTransaction>;
+  zRange(
+    key: string,
+    start: number,
+    stop: number
+  ): Promise<{ member: string; score: number }[]>;
+  zRank(key: string, member: string): Promise<number | undefined>;
 };
 
 export type Player = { id: string; username: string };
+type RunState = { started: number | null; hinted: boolean; hintClaim?: string };
 
 type LockOutcome =
   | { status: 'locked'; result: LockResult; created: boolean }
@@ -50,6 +73,99 @@ function emptyCells(puzzle: Puzzle): number[][] {
 }
 
 export function createGameStore(redis: RedisStorage) {
+  const elapsed = (run: RunState, now: number) =>
+    run.started === null
+      ? null
+      : Math.max(0, Math.min(dayMs, now - run.started));
+
+  async function run(
+    date: string,
+    userId: string,
+    now: number
+  ): Promise<DailyRun> {
+    const [saved, attempt] = await redis.mGet([
+      redisKeys.user(date, userId),
+      redisKeys.run(date, userId),
+    ]);
+    const state = read<RunState>(attempt);
+    const result = read<LockResult>(saved) ?? null;
+    return {
+      elapsedMs: result
+        ? (result.elapsedMs ?? null)
+        : state
+          ? elapsed(state, now)
+          : null,
+      hinted: result?.hinted ?? state?.hinted ?? false,
+      result,
+    };
+  }
+
+  async function updateRun(
+    date: string,
+    userId: string,
+    now: number,
+    hint: boolean
+  ) {
+    const user = redisKeys.user(date, userId);
+    const key = redisKeys.run(date, userId);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const transaction = await redis.watch(user, key);
+      let executed = false;
+      try {
+        await transaction.multi();
+        const [saved, raw] = await redis.mGet([user, key]);
+        if (saved) return 'locked';
+        const state = read<RunState>(raw) ?? { started: null, hinted: false };
+        if (hint ? state.hinted : state.started !== null)
+          return hint ? 'used' : 'ok';
+        const next: RunState = hint
+          ? { ...state, hinted: true, hintClaim: randomUUID() }
+          : { ...state, started: now };
+        const encoded = JSON.stringify(next);
+        await transaction.mSet({ [key]: encoded });
+        await transaction.expire(key, (2 * dayMs) / 1000);
+        const replies = await transaction.exec();
+        executed = true;
+        if (replies?.[0] === 'OK' || (await redis.get(key)) === encoded)
+          return 'ok';
+      } finally {
+        if (!executed) await transaction.discard();
+      }
+      if (attempt < 7) await delay(Math.random() * 5 * (attempt + 1));
+    }
+    return 'busy';
+  }
+
+  async function leaderboard(
+    date: string,
+    userId?: string
+  ): Promise<Leaderboard> {
+    const key = redisKeys.leaderboard(date);
+    const [top, own] = await Promise.all([
+      redis.zRange(key, 0, 9),
+      userId ? redis.zRank(key, userId) : undefined,
+    ]);
+    const receipts = top.length
+      ? await redis.mGet(top.map(({ member }) => redisKeys.user(date, member)))
+      : [];
+    return {
+      entries: receipts.flatMap((receipt, index) => {
+        const result = read<LockResult>(receipt);
+        return result?.playerName && result.elapsedMs !== undefined
+          ? [
+              {
+                rank: index + 1,
+                username: result.playerName,
+                rarityScore: result.rarityScore,
+                elapsedMs: result.elapsedMs,
+              },
+            ]
+          : [];
+      }),
+      ownRank: own == null ? null : own + 1,
+    };
+  }
+
   async function savedLock(
     date: string,
     userId: string
@@ -66,6 +182,12 @@ export function createGameStore(redis: RedisStorage) {
     const canonical = read<Puzzle>(await redis.get(key));
     if (!canonical) throw new Error('Daily puzzle was not stored');
     return canonical;
+  }
+
+  async function practice(date: string): Promise<Puzzle> {
+    return (
+      read<Puzzle>(await redis.get(redisKeys.puzzle(date))) ?? generate(date)
+    );
   }
 
   async function stats(board: Puzzle): Promise<DayStats> {
@@ -89,7 +211,8 @@ export function createGameStore(redis: RedisStorage) {
   async function lock(
     board: Puzzle,
     player: Player,
-    path: readonly Cell[]
+    path: readonly Cell[],
+    now = Date.now()
   ): Promise<LockOutcome> {
     const { date } = board;
     const user = redisKeys.user(date, player.id);
@@ -98,15 +221,23 @@ export function createGameStore(redis: RedisStorage) {
     const first = redisKeys.first(date);
     const cells = redisKeys.cells(date);
     const participants = redisKeys.participants(date);
-    const keys = [user, streak, paths, first, cells];
+    const keys = [
+      user,
+      streak,
+      paths,
+      first,
+      cells,
+      redisKeys.run(date, player.id),
+    ];
+    const ranking = redisKeys.leaderboard(date);
     const key = pathKey(path);
 
     for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await redis.watch(...keys, participants);
+      const transaction = await redis.watch(...keys, participants, ranking);
       let executed = false;
       try {
         await transaction.multi();
-        const [saved, previous, counts, firsts, visits] =
+        const [saved, previous, counts, firsts, visits, attemptState] =
           await redis.mGet(keys);
         const existing = read<LockResult>(saved);
         if (existing) {
@@ -143,6 +274,15 @@ export function createGameStore(redis: RedisStorage) {
           pathCount,
           totalSolves,
         };
+        const state = read<RunState>(attemptState);
+        if (state) {
+          const time = elapsed(state, now);
+          if (time !== null) {
+            result.elapsedMs = time;
+            result.playerName = player.username;
+          }
+          if (state.hinted) result.hinted = true;
+        }
 
         await transaction.mSet({
           [user]: JSON.stringify(result),
@@ -152,11 +292,20 @@ export function createGameStore(redis: RedisStorage) {
           [cells]: JSON.stringify(cellCounts),
         });
         await transaction.hSet(participants, { [player.id]: '1' });
+        if (result.elapsedMs !== undefined && !result.hinted) {
+          await transaction.zAdd(ranking, {
+            member: player.id,
+            score: (100 - result.rarityScore) * (dayMs + 1) + result.elapsedMs,
+          });
+        }
         const replies = await transaction.exec();
         executed = true;
         if (replies?.[0] === 'OK' && typeof replies[1] === 'number') {
           return { status: 'locked', result, created: true };
         }
+        const receipt = await savedLock(date, player.id);
+        if (receipt)
+          return { status: 'locked', result: receipt, created: false };
         if (replies?.length) throw new Error('Unable to commit trail');
       } finally {
         if (!executed) await transaction.discard();
@@ -167,5 +316,14 @@ export function createGameStore(redis: RedisStorage) {
     return { status: 'busy' };
   }
 
-  return { puzzle, stats, lock, savedLock };
+  return {
+    puzzle,
+    practice,
+    stats,
+    lock,
+    savedLock,
+    run,
+    updateRun,
+    leaderboard,
+  };
 }

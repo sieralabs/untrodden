@@ -2,6 +2,7 @@ import { context as redditContext, reddit, redis } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import { Hono } from 'hono';
 import type { LockResult } from '../shared/types.ts';
+import { formatDuration } from '../shared/time.ts';
 import { redisKeys } from './redis.ts';
 
 export function createShare({
@@ -49,7 +50,11 @@ export function createShare({
       runAs: 'USER',
       text:
         `I cleared the UNTRODDEN trail for ${date}!\n\n` +
-        `Rarity: ${result.rarityScore} · Trail streak: ${result.streak} days`,
+        `Rarity: ${result.rarityScore} · Trail streak: ${result.streak} days` +
+        (result.elapsedMs === undefined
+          ? ''
+          : ` · Time: ${formatDuration(result.elapsedMs)}`) +
+        (result.hinted ? ' · Hint used' : ''),
     });
     try {
       const dayPost = redisKeys.post(date);
