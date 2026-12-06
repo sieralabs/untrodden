@@ -98,7 +98,7 @@ export function Grid({
       })
     );
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    const crossed = new Set<string>();
+    const crossed: string[] = [];
     for (const sample of [...samples, event]) {
       const to = { x: sample.clientX, y: sample.clientY };
       const segment = cells
@@ -108,7 +108,7 @@ export function Grid({
         }))
         .filter(({ entry }) => Number.isFinite(entry))
         .sort((a, b) => a.entry - b.entry);
-      for (const { cell } of segment) crossed.add(cell);
+      for (const { cell } of segment) crossed.push(cell);
       active.point = to;
     }
     // Each move starts within the last cell: skip that first intersection.

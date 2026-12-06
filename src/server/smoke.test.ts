@@ -264,6 +264,37 @@ await test(
       () => document.querySelectorAll('[aria-pressed="true"]').length === 0
     );
 
+    // A coalesced overshoot, retrace and turn must retain the actual order.
+    cell(0, 0).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', pointer)
+    );
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    const turn = { ...pointer, clientX: 64, clientY: 64 };
+    board.dispatchEvent(
+      Object.assign(new dom.window.PointerEvent('pointermove', turn), {
+        getCoalescedEvents: () => [
+          new dom.window.PointerEvent('pointermove', {
+            ...pointer,
+            clientX: 108,
+          }),
+          new dom.window.PointerEvent('pointermove', {
+            ...pointer,
+            clientX: 64,
+          }),
+          new dom.window.PointerEvent('pointermove', turn),
+        ],
+      })
+    );
+    await until(() => cell(1, 1).getAttribute('aria-pressed') === 'true');
+    assert.equal(cell(0, 2).getAttribute('aria-pressed'), 'false');
+    board.dispatchEvent(new dom.window.PointerEvent('pointerup', turn));
+    await delay(10);
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 3);
+    button('Reset trail').click();
+    await until(
+      () => document.querySelectorAll('[aria-pressed="true"]').length === 0
+    );
+
     for (const { row, col } of solution) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
