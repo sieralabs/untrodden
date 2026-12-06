@@ -116,6 +116,9 @@ flowchart LR
   UI -->|GET and POST /api/run| API
   UI -->|POST /api/hint| API
   UI -->|GET /api/leaderboard| API
+  Share["Share endpoint (not called by the web client)"] -.->|POST /api/share| API
+  Triggers["Reddit deletion events"] -->|POST /internal/triggers/on-post-delete| API
+  Triggers -->|POST /internal/triggers/on-comment-delete| API
   API --> Redis["Redis — puzzles, locks, trails, streaks, timers, hints, rankings"]
   API --> Puzzle["Seeded generator (shared/puzzle.ts)"]
   Scheduler["Scheduler — daily-post cron 0 0 * * *"] -->|POST /internal/cron/daily-post| API
