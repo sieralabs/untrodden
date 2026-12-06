@@ -243,7 +243,8 @@ await test('deleting a guide during pinning leaves the record clear for a retry'
     assert.deepEqual(await response.json(), { status: 'cleaned' });
   });
 
-  assert.deepEqual(await post(), { status: 'created', postId });
+  assert.deepEqual(await post(), { status: 'busy' });
+  assert.equal(await store.get(redisKeys.post(date)), postId);
   assert.equal(await store.get(redisKeys.guide(postId)), undefined);
   client.submitComment.mock.mockImplementationOnce(async () => ({
     id: 't1_replacement',

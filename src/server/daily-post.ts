@@ -149,7 +149,9 @@ export async function postToday(
         comment = submitted;
       }
       await comment.distinguish(true);
-      await saveGuide({ id: comment.id, pinned: true }, comment.id);
+      if (!(await saveGuide({ id: comment.id, pinned: true }, comment.id))) {
+        return { status: 'busy' };
+      }
     }
 
     return { status: storedPost ? 'existing' : 'created', postId };
