@@ -412,11 +412,11 @@ await test(
     button('Refresh').click();
     await until(() => !!finishOldStats);
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
-    await until(() => !!button('View your result'));
+    await until(() => !!button('Open daily trail'));
     context.mock.timers.setTime(new Date('2026-12-07T00:00:00Z').getTime());
     // Unscoped local access can advance days; a dated Reddit post cannot.
     delete postData.date;
-    button('View your result').click();
+    button('Open daily trail').click();
     await until(() => !!document.querySelector('.board'));
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
@@ -450,9 +450,9 @@ await test(
     );
     // A server-side date refusal recovers even if the local clock is behind.
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
-    await until(() => !!button('View your result'));
+    await until(() => !!button('Open daily trail'));
     context.mock.timers.setTime(new Date('2026-12-08T00:00:00Z').getTime());
-    button('View your result').click();
+    button('Open daily trail').click();
     await until(() => !!document.querySelector('.board'));
     for (const { row, col } of solution) {
       cell(row, col).click();

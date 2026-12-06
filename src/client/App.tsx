@@ -240,7 +240,7 @@ export function App() {
             </div>
           </div>
           <button className="action" onClick={() => void beginTrail()}>
-            {result ? 'View your result' : 'Start trail'}
+            {result ? 'Open daily trail' : 'Start trail'}
             <span aria-hidden="true">↗</span>
           </button>
           {error && (
