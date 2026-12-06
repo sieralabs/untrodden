@@ -1,3 +1,4 @@
+import { EventSource } from '@devvit/protos/json/devvit/events/v1alpha/events.js';
 import { redis } from '@devvit/web/server';
 import { Hono } from 'hono';
 import { getGuide } from './daily-post.ts';
@@ -24,6 +25,9 @@ export function createTriggers(
     const body: unknown = await context.req.json().catch(() => null);
     const postId = thingId(field(body, 'postId'), 't3');
     if (!postId) return context.json({ status: 'invalid-event' }, 400);
+    if (field(body, 'source') === EventSource.MODERATOR) {
+      return context.json({ status: 'ignored' });
+    }
     const date = await store.get(redisKeys.postDate(postId));
     if (!date) return context.json({ status: 'ignored' });
 

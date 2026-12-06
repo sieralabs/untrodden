@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { EventSource } from '@devvit/protos/json/devvit/events/v1alpha/events.js';
 import { Hono } from 'hono';
 import { generate } from '../shared/puzzle.ts';
 import type { LockResult } from '../shared/types.ts';
@@ -179,7 +180,18 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
   await store.set(redisKeys.puzzle(otherDate), 'other puzzle');
 
   const triggers = createTriggers(store);
-  const response = await postJson(triggers, '/on-post-delete', { postId });
+  const removal = await postJson(triggers, '/on-post-delete', {
+    postId,
+    source: EventSource.MODERATOR,
+  });
+  assert.deepEqual(await removal.json(), { status: 'ignored' });
+  assert.equal(await store.get(redisKeys.post(date)), postId);
+  assert.equal(await store.get(redisKeys.user(date, userId)), 'stored');
+
+  const response = await postJson(triggers, '/on-post-delete', {
+    postId,
+    source: EventSource.USER,
+  });
   assert.deepEqual(await response.json(), { status: 'cleaned' });
   for (const key of [
     ...daily,
