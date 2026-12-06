@@ -158,6 +158,7 @@ await test(
     let failNextToday = false;
     let loseTimerConfirmation = false;
     let readCommittedTimer = false;
+    let signedOut = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -181,6 +182,11 @@ await test(
         if (url.startsWith('/api/run?date=')) {
           if (init?.method === 'POST') {
             startRequests++;
+            if (signedOut)
+              return Response.json(
+                { error: 'Sign in to time your daily trail.' },
+                { status: 401 }
+              );
             if (expiredTimer)
               return Response.json(
                 { error: 'The daily puzzle has changed.' },
@@ -718,6 +724,17 @@ await test(
     // A lock refusal on a dated post closes it instead of swapping its trail.
     expiredTimer = false;
     postData.date = '2026-12-10';
+    signedOut = true;
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    button('Lock trail').click();
+    await until(() => document.body.textContent!.includes('Sign in to lock a trail.'));
+    assert.equal(lockRequests, locksBeforeTimerRollover);
+    signedOut = false;
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
     loseTimerConfirmation = true;
     for (const { row, col } of solution) {
       cell(row, col).click();

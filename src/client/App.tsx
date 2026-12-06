@@ -24,7 +24,7 @@ import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 type Screen =
   'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
 type PracticeReturn = 'start' | 'result' | 'archive';
-type TimerStart = 'recorded' | 'failed' | 'day_changed';
+type TimerStart = 'recorded' | 'failed' | 'day_changed' | 'signed_out';
 
 export function App() {
   const postDate =
@@ -162,6 +162,10 @@ export function App() {
         await beginTrail(true);
         return;
       }
+      if (timer === 'signed_out') {
+        setTimerError('Sign in to lock a trail.');
+        return;
+      }
       if (timer === 'failed') {
         const run = await getRun(puzzle.date).catch((cause) => {
           if (cause instanceof ApiError && cause.status === 409) throw cause;
@@ -235,7 +239,11 @@ export function App() {
       setStartedAt(Date.now());
       const request = startRun(puzzle.date)
         .catch((cause) => {
-          if (cause instanceof ApiError && cause.status === 409) throw cause;
+          if (
+            cause instanceof ApiError &&
+            (cause.status === 409 || cause.status === 401)
+          )
+            throw cause;
           return getRun(puzzle.date);
         })
         .then((run): TimerStart => {
@@ -246,14 +254,16 @@ export function App() {
             setStartedAt(Date.now() - run.elapsedMs);
           return 'recorded';
         })
-        .catch((cause): TimerStart =>
-          cause instanceof ApiError && cause.status === 409
-            ? 'day_changed'
-            : 'failed'
-        )
+        .catch((cause): TimerStart => {
+          if (cause instanceof ApiError) {
+            if (cause.status === 409) return 'day_changed';
+            if (cause.status === 401) return 'signed_out';
+          }
+          return 'failed';
+        })
         .then((status) => {
           if (startRequest.current === request)
-            startFailed.current = status === 'failed';
+            startFailed.current = status === 'failed' || status === 'signed_out';
           return status;
         });
       startRequest.current = request;
