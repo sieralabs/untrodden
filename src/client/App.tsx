@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { context } from '@devvit/web/client';
-import { validatePath } from '../shared/puzzle.ts';
+import { pathKey, validatePath } from '../shared/puzzle.ts';
 import { trailRules } from '../shared/rules.ts';
 import { formatDuration } from '../shared/time.ts';
 import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
@@ -18,6 +18,7 @@ import { Grid } from './Grid.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { Heatmap } from './Heatmap.tsx';
 import { TrailArt } from './TrailArt.tsx';
+import { TrailThumbnail } from './TrailThumbnail.tsx';
 import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 
 type Screen =
@@ -367,14 +368,51 @@ export function App() {
           <h1 ref={heading} tabIndex={-1}>
             Summit reached!
           </h1>
-          <p>
-            You matched the target of {practice.target} in{' '}
-            {formatDuration(practiceTime)}.
-          </p>
+          <div className="practice-recap">
+            <dl className="result-details">
+              <div>
+                <dt>Sum / target</dt>
+                <dd>
+                  {path.reduce(
+                    (sum, { row, col }) => sum + practice.grid[row]![col]!,
+                    0
+                  )}
+                  {' / '}
+                  {practice.target}
+                </dd>
+              </div>
+              <div>
+                <dt>Time</dt>
+                <dd>{formatDuration(practiceTime)}</dd>
+              </div>
+              <div>
+                <dt>Hint</dt>
+                <dd>Not used</dd>
+              </div>
+            </dl>
+            <TrailThumbnail
+              puzzle={practice}
+              pathKey={pathKey(path)}
+              label="Your practice path from start to summit"
+            />
+          </div>
           <p>Practice trails don’t count toward your streak or rank.</p>
-          <button className="action" onClick={leavePractice}>
-            {practiceBackLabel}
+          <button
+            className="action"
+            onClick={() => beginPractice(practice, practiceReturn)}
+          >
+            Practice again
           </button>
+          <div className="view-actions">
+            <button className="text-button" onClick={goHome}>
+              ← Home
+            </button>
+            {practiceReturn !== 'start' && (
+              <button className="text-button" onClick={leavePractice}>
+                {practiceBackLabel}
+              </button>
+            )}
+          </div>
         </section>
       ) : !practice && postDate && postDate !== puzzle.date ? (
         <section className="loading-state" aria-labelledby="closed-title">
@@ -433,7 +471,7 @@ export function App() {
               className="text-button"
               onClick={() => beginPractice(puzzle, 'start')}
             >
-              Replay today (practice)
+              Practice today
             </button>
           ) : (
             <TrailArt />

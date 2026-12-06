@@ -1,30 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
-import { meterMessage, visitCell } from './trail-input.ts';
-
-type Point = { x: number; y: number };
-
-function entryTime(from: Point, to: Point, rect: DOMRect): number {
-  let entry = 0;
-  let exit = 1;
-  for (const [start, end, min, max] of [
-    [from.x, to.x, rect.left, rect.right],
-    [from.y, to.y, rect.top, rect.bottom],
-  ] as const) {
-    if (min >= max) return Infinity;
-    const distance = end - start;
-    if (distance === 0) {
-      if (start < min || start >= max) return Infinity;
-    } else {
-      const a = (min - start) / distance;
-      const b = (max - start) / distance;
-      entry = Math.max(entry, Math.min(a, b));
-      exit = Math.min(exit, Math.max(a, b));
-    }
-  }
-  return entry < exit ? entry : Infinity;
-}
+import { meterMessage, traceCells, visitCell } from './trail-input.ts';
+import type { CellHit, Point } from './trail-input.ts';
 
 export function Grid({
   puzzle,
@@ -49,6 +27,8 @@ export function Grid({
     id: number;
     point: Point;
     cell: string | undefined;
+    cells: CellHit[];
+    stop: () => void;
   } | null>(null);
   const [feedback, setFeedback] = useState<{
     cell: string;
@@ -59,6 +39,10 @@ export function Grid({
     const timer = window.setTimeout(() => setFeedback(null), 2500);
     return () => window.clearTimeout(timer);
   }, [feedback]);
+  useEffect(() => {
+    if (disabled) drag.current?.stop();
+  }, [disabled]);
+  useEffect(() => () => drag.current?.stop(), []);
   const sum = puzzle.grid.reduce(
     (total, row, r) =>
       row.reduce(
@@ -75,15 +59,21 @@ export function Grid({
     setFeedback(null);
   }
 
-  function visit(key: string) {
+  function visit(key: string, dragging = false) {
     const [row, col] = key.split(',').map(Number) as [number, number];
-    const outcome = visitCell(puzzle, pendingPath.current, { row, col });
+    const outcome = visitCell(
+      puzzle,
+      pendingPath.current,
+      { row, col },
+      dragging
+    );
     if (outcome.path) {
       if (outcome.path !== pendingPath.current) changePath(outcome.path);
-    } else {
-      setFeedback({ cell: key, message: outcome.message });
-      navigator.vibrate?.(35);
+      return true;
     }
+    setFeedback({ cell: key, message: outcome.message });
+    navigator.vibrate?.(35);
+    return false;
   }
 
   function cellAt(grid: HTMLDivElement, element: Element | null) {
@@ -95,56 +85,63 @@ export function Grid({
     if (disabled || event.button !== 0 || drag.current !== null) return;
     const target = event.target instanceof Element ? event.target : null;
     const cell = cellAt(event.currentTarget, target);
-    if (!cell) return;
+    if (!cell || !visit(cell)) return;
 
+    const board = event.currentTarget;
+    const doc = board.ownerDocument;
+    function stop() {
+      doc.removeEventListener('pointermove', extendDrag, true);
+      doc.removeEventListener('pointerup', finish, true);
+      doc.removeEventListener('pointercancel', cancel, true);
+      doc.defaultView?.removeEventListener('blur', stop);
+      drag.current = null;
+    }
+    function finish(event: globalThis.PointerEvent) {
+      if (event.pointerId !== drag.current?.id) return;
+      extendDrag(event);
+      stop();
+    }
+    function cancel(event: globalThis.PointerEvent) {
+      if (event.pointerId === drag.current?.id) stop();
+    }
     drag.current = {
       id: event.pointerId,
       point: { x: event.clientX, y: event.clientY },
       cell,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    visit(cell);
-  }
-
-  function extendDrag(event: PointerEvent<HTMLDivElement>) {
-    const active = drag.current;
-    if (disabled || event.pointerId !== active?.id) return;
-    const cells = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        'button[data-cell]'
+      cells: Array.from(
+        board.querySelectorAll<HTMLButtonElement>('button[data-cell]'),
+        (button) => ({
+          key: button.dataset.cell!,
+          rect: button.getBoundingClientRect(),
+        })
       ),
-      (button) => ({
-        cell: button.dataset.cell!,
-        rect: button.getBoundingClientRect(),
-      })
-    );
-    const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    for (const sample of [...samples, event]) {
-      const to = { x: sample.clientX, y: sample.clientY };
-      const segment = cells
-        .map(({ cell, rect }) => ({
-          cell,
-          entry: entryTime(active.point, to, rect),
-        }))
-        .filter(({ entry }) => Number.isFinite(entry))
-        .sort((a, b) => a.entry - b.entry);
-      for (const { cell } of segment) {
-        if (cell !== active.cell) visit(cell);
-        active.cell = cell;
-      }
-      active.cell = cells.find(
-        ({ rect }) =>
-          to.x >= rect.left &&
-          to.x < rect.right &&
-          to.y >= rect.top &&
-          to.y < rect.bottom
-      )?.cell;
-      active.point = to;
+      stop,
+    };
+    doc.addEventListener('pointermove', extendDrag, true);
+    doc.addEventListener('pointerup', finish, true);
+    doc.addEventListener('pointercancel', cancel, true);
+    doc.defaultView?.addEventListener('blur', stop);
+    try {
+      board.setPointerCapture(event.pointerId);
+    } catch {
+      // Events delivered inside the document still reach the drag handler.
     }
   }
 
-  function endDrag(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerId === drag.current?.id) drag.current = null;
+  function extendDrag(event: globalThis.PointerEvent) {
+    const active = drag.current;
+    if (disabled || event.pointerId !== active?.id) return;
+    const samples = event.getCoalescedEvents?.() ?? [];
+    for (const sample of [...samples, event]) {
+      const to = { x: sample.clientX, y: sample.clientY };
+      const segment = traceCells(active.point, to, active.cells);
+      for (const cell of segment.keys) {
+        if (cell !== active.cell) visit(cell, true);
+        active.cell = cell;
+      }
+      active.cell = segment.end;
+      active.point = to;
+    }
   }
 
   return (
@@ -198,13 +195,6 @@ export function Grid({
           aria-label="Trail grid"
           aria-describedby="grid-help"
           onPointerDown={startDrag}
-          onPointerMove={extendDrag}
-          onPointerUp={(event) => {
-            extendDrag(event);
-            endDrag(event);
-          }}
-          onPointerCancel={endDrag}
-          onLostPointerCapture={endDrag}
         >
           {puzzle.grid.map((row, r) =>
             row.map((value, c) => {

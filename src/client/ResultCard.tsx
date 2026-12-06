@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatDuration } from '../shared/time.ts';
 import type { LockResult, Puzzle } from '../shared/types.ts';
 import { copyResult, resultSummary } from './result-copy.ts';
+import { TrailThumbnail } from './TrailThumbnail.tsx';
 
 export function ResultCard({
   result,
@@ -17,7 +18,6 @@ export function ResultCard({
   const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>(
     'ready'
   );
-  const cells = new Set(result.pathKey.split(';'));
   const summary = resultSummary(result, postId);
   const share =
     result.totalSolves > 0 ? (result.pathCount / result.totalSolves) * 100 : 0;
@@ -30,7 +30,7 @@ export function ResultCard({
         </div>
         <div className="result-actions">
           <button type="button" className="text-button" onClick={onPractice}>
-            Play again (practice)
+            Practice today
           </button>
           {copyState === 'manual' ? (
             <textarea
@@ -84,19 +84,11 @@ export function ResultCard({
             </p>
           )}
         </div>
-        <div
-          className="mini-trail"
-          role="img"
-          aria-label="Your locked path from start to summit"
-        >
-          {puzzle.grid.flatMap((row, r) =>
-            row.map((value, c) => (
-              <span key={`${r},${c}`} data-selected={cells.has(`${r},${c}`)}>
-                {value}
-              </span>
-            ))
-          )}
-        </div>
+        <TrailThumbnail
+          puzzle={puzzle}
+          pathKey={result.pathKey}
+          label="Your locked path from start to summit"
+        />
       </div>
       <dl className="result-details">
         <div>

@@ -441,16 +441,68 @@ await test(
       statsRequests,
     ];
     const previousHeatmap = document.querySelector('.heatmap')?.innerHTML;
-    button('Play again (practice)').click();
+    button('Practice today').click();
     await until(() => !!button('Finish practice'));
     assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
     assert.equal(button('Hint'), undefined);
-    for (const { row, col } of solution) {
+    // A non-START press must not start a drag by passing over START.
+    cell(0, 1).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', {
+        ...pointer,
+        clientX: 64,
+      })
+    );
+    document.body.dispatchEvent(
+      new dom.window.PointerEvent('pointermove', pointer)
+    );
+    document.body.dispatchEvent(
+      new dom.window.PointerEvent('pointerup', pointer)
+    );
+    await delay(10);
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
+    // Capture can be lost while the same pointer still moves inside the webview.
+    const practiceBoard = document.querySelector<HTMLDivElement>('.board')!;
+    practiceBoard.setPointerCapture = () => {};
+    practiceBoard
+      .querySelectorAll<HTMLButtonElement>('[data-cell]')
+      .forEach((item) => {
+        const [r, c] = item.dataset.cell!.split(',').map(Number);
+        item.getBoundingClientRect = () =>
+          new dom.window.DOMRect(c! * 44, r! * 44, 40, 40);
+      });
+    cell(0, 0).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', pointer)
+    );
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    practiceBoard.dispatchEvent(
+      new dom.window.PointerEvent('lostpointercapture', pointer)
+    );
+    const adjacentMove = { ...pointer, clientX: 64 };
+    document.body.dispatchEvent(
+      new dom.window.PointerEvent('pointermove', adjacentMove)
+    );
+    await until(() => cell(0, 1).getAttribute('aria-pressed') === 'true');
+    document.body.dispatchEvent(
+      new dom.window.PointerEvent('pointerup', adjacentMove)
+    );
+    for (const { row, col } of solution.slice(2)) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     button('Finish practice').click();
     await until(() => document.body.textContent!.includes('Practice complete'));
+    assert.equal(
+      document.querySelectorAll('.practice-recap [data-selected="true"]')
+        .length,
+      9
+    );
+    assert.match(
+      document.querySelector('.practice-recap')!.textContent!,
+      /Sum \/ target9 \/ 9Time\d{2}:\d{2}HintNot used/
+    );
+    button('Practice again').click();
+    await until(() => !!button('Finish practice'));
+    assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
     button('Back to result').click();
     await until(() => !!document.querySelector('#result-title'));
     assert.match(
@@ -482,12 +534,12 @@ await test(
       ['← Home', 'Rankings', 'Refresh ↻']
     );
     goHome();
-    await until(() => !!button('Replay today (practice)'));
+    await until(() => !!button('Practice today'));
     assert.match(
       document.querySelector('.lede')?.textContent ?? '',
       /Today’s trail is done — score 92\/100. Next trail in/
     );
-    button('Replay today (practice)').click();
+    button('Practice today').click();
     await until(() => !!button('Finish practice'));
     assert.equal(button('Lock trail'), undefined);
     assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
@@ -506,7 +558,7 @@ await test(
     button('Rankings').click();
     await until(() => !!document.querySelector('#leaderboard-title'));
     goHome();
-    await until(() => !!button('Replay today (practice)'));
+    await until(() => !!button('Practice today'));
     button('Archive').click();
     await until(() => !!document.querySelector('#archive-title'));
     goHome();

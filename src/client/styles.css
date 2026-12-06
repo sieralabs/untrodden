@@ -633,6 +633,16 @@ h2 {
   background: var(--forest);
   color: var(--paper);
 }
+.practice-recap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.practice-recap .result-details {
+  grid-template-columns: repeat(3, auto);
+}
 .result-details {
   display: grid;
   grid-template-columns: 1.5fr 1fr 1fr;
