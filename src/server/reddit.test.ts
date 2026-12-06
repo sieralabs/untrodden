@@ -20,7 +20,7 @@ const guideId = 't1_guide';
 const shareId = 't1_share';
 const userId = 't2_player';
 
-function memoryStore() {
+function memoryStore(mSetReply: unknown[] = ['OK']) {
   const values = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
   const versions = new Map<string, number>();
@@ -40,6 +40,9 @@ function memoryStore() {
   const store = {
     async get(key: string) {
       return values.get(key);
+    },
+    async mGet(keys: string[]) {
+      return keys.map((key) => values.get(key) ?? null);
     },
     async set(key: string, value: string, options?: { nx?: boolean }) {
       if (options?.nx && values.has(key)) return '';
@@ -73,7 +76,7 @@ function memoryStore() {
           }
           if (toSet) {
             await mSet(toSet);
-            return ['OK'];
+            return mSetReply;
           }
           if (toHash) return [await store.hSet(...toHash)];
           await del(...toDelete);
@@ -111,8 +114,8 @@ function postJson(app: Hono, path: string, body?: unknown) {
   });
 }
 
-function postFixture() {
-  const store = memoryStore();
+function postFixture(mSetReply?: unknown[]) {
+  const store = memoryStore(mSetReply);
   const distinguish = mock.fn(async (_sticky?: boolean) => {});
   const deletePost = mock.fn(async () => {});
   const deleteComment = mock.fn(async () => {});
@@ -182,6 +185,27 @@ await test('simultaneous scheduler and moderator requests submit a single post',
   assert.deepEqual(await cron.json(), { status: 'created', postId });
   assert.match((await menu.json()).showToast, /being posted/);
   assert.equal(client.submitCustomPost.mock.callCount(), 1);
+});
+
+await test('the moderator action keeps a registered trail and guide when Redis omits the write acknowledgement', async () => {
+  const { store, client, post, deletePost, deleteComment } = postFixture([]);
+  const menu = createMenu(post);
+
+  assert.deepEqual(await (await postJson(menu, '/post-today')).json(), {
+    showToast: 'Daily trail posted.',
+    navigateTo: 'https://www.reddit.com/comments/trail',
+  });
+  assert.equal(await store.get(redisKeys.post(date)), postId);
+  assert.equal(await store.get(redisKeys.postDate(postId)), date);
+  assert.equal(
+    await store.get(redisKeys.guide(postId)),
+    JSON.stringify({ id: guideId, pinned: true })
+  );
+  assert.deepEqual(await post(), { status: 'existing', postId });
+  assert.equal(client.submitCustomPost.mock.callCount(), 1);
+  assert.equal(client.submitComment.mock.callCount(), 1);
+  assert.equal(deletePost.mock.callCount(), 0);
+  assert.equal(deleteComment.mock.callCount(), 0);
 });
 
 await test('a retry after pinning fails reuses the post and its guide', async () => {
