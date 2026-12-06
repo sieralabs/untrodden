@@ -245,6 +245,23 @@ await test(
     });
     board.setPointerCapture = () => {};
     const pointer = { bubbles: true, pointerId: 1, clientX: 20, clientY: 20 };
+    // Moves queued in one render must build on the pending trail, not stale props.
+    cell(0, 0).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', pointer)
+    );
+    for (const clientX of [64, 108, 152]) {
+      board.dispatchEvent(
+        new dom.window.PointerEvent('pointermove', { ...pointer, clientX })
+      );
+    }
+    await until(() => cell(0, 3).getAttribute('aria-pressed') === 'true');
+    board.dispatchEvent(
+      new dom.window.PointerEvent('pointerup', { ...pointer, clientX: 152 })
+    );
+    button('Reset trail').click();
+    await until(
+      () => document.querySelectorAll('[aria-pressed="true"]').length === 0
+    );
     cell(0, 0).dispatchEvent(
       new dom.window.PointerEvent('pointerdown', pointer)
     );
@@ -300,8 +317,18 @@ await test(
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     assert.equal(button('Lock trail').disabled, false);
+    // A pointer captured before submission must not edit the locked draft.
+    cell(4, 4).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', {
+        ...pointer,
+        clientX: 196,
+        clientY: 196,
+      })
+    );
     button('Lock trail').click();
     await until(() => !!button('Locking'));
+    board.dispatchEvent(new dom.window.PointerEvent('pointermove', pointer));
+    board.dispatchEvent(new dom.window.PointerEvent('pointerup', pointer));
     button('Locking').click();
     await until(() => !!document.querySelector('[role="alert"]'));
     assert.equal(lockRequests, 1);

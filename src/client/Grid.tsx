@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { PointerEvent } from 'react';
+import type { Dispatch, PointerEvent, SetStateAction } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
 
 type Point = { x: number; y: number };
@@ -33,7 +33,7 @@ export function Grid({
 }: {
   puzzle: Puzzle;
   path: readonly Cell[];
-  onChange: (path: readonly Cell[]) => void;
+  onChange: Dispatch<SetStateAction<readonly Cell[]>>;
   disabled: boolean;
 }) {
   const selected = path.map(({ row, col }) => `${row},${col}`);
@@ -82,12 +82,12 @@ export function Grid({
       point: { x: event.clientX, y: event.clientY },
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-    onChange(visit(path, cell));
+    onChange((current) => visit(current, cell));
   }
 
   function extendDrag(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
-    if (event.pointerId !== active?.id) return;
+    if (disabled || event.pointerId !== active?.id) return;
     const cells = Array.from(
       event.currentTarget.querySelectorAll<HTMLButtonElement>(
         'button[data-cell]'
@@ -112,13 +112,15 @@ export function Grid({
       active.point = to;
     }
     // Each move starts within the last cell: skip that first intersection.
-    let next = path;
-    for (const cell of crossed) {
-      const last = next.at(-1);
-      if (last && cell === `${last.row},${last.col}`) continue;
-      next = visit(next, cell);
-    }
-    onChange(next);
+    onChange((current) => {
+      let next = current;
+      for (const cell of crossed) {
+        const last = next.at(-1);
+        if (last && cell === `${last.row},${last.col}`) continue;
+        next = visit(next, cell);
+      }
+      return next;
+    });
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>) {
@@ -192,7 +194,7 @@ export function Grid({
                   aria-pressed={selected.includes(cell)}
                   onClick={(event) => {
                     if (event.detail !== 0) return;
-                    onChange(visit(path, cell));
+                    onChange((current) => visit(current, cell));
                   }}
                 >
                   <span>{value}</span>
