@@ -61,7 +61,7 @@ export type Player = { id: string; username: string };
 type RunState = {
   started: number | null;
   hinted: boolean;
-  hintClaim?: string;
+  hint?: { claim: string; path: string; cell: Cell };
 };
 type RunChange =
   | { status: 'started' }
@@ -116,6 +116,7 @@ export function createGameStore(redis: RedisStorage) {
   ): Promise<RunChange> {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
+    const prefix = hint && pathKey(hint.path);
     for (let attempt = 0; attempt < 8; attempt++) {
       const transaction = await redis.watch(user, key);
       let executed = false;
@@ -126,14 +127,18 @@ export function createGameStore(redis: RedisStorage) {
         const state = read<RunState>(raw) ?? { started: null, hinted: false };
         let next: RunState;
         let result: RunChange;
-        if (hint) {
-          if (state.hinted) return { status: 'used' };
+        if (hint && prefix !== undefined) {
+          if (state.hinted) {
+            return state.hint?.path === prefix
+              ? { status: 'hint', cell: state.hint.cell }
+              : { status: 'used' };
+          }
           const cell = nextHint(hint.puzzle, hint.path);
           if (!cell) return { status: 'dead_end' };
           next = {
             ...state,
             hinted: true,
-            hintClaim: randomUUID(),
+            hint: { claim: randomUUID(), path: prefix, cell },
           };
           result = { status: 'hint', cell };
         } else {
@@ -151,7 +156,7 @@ export function createGameStore(redis: RedisStorage) {
         if (
           persisted &&
           (result.status === 'hint'
-            ? persisted.hintClaim === next.hintClaim
+            ? persisted.hint?.claim === next.hint?.claim
             : persisted.started !== null)
         )
           return result;
