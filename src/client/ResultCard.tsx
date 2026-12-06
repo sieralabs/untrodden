@@ -1,22 +1,60 @@
+import { useState } from 'react';
 import type { LockResult, Puzzle } from '../shared/types.ts';
+import { copyResult, resultSummary } from './result-copy.ts';
 
 export function ResultCard({
   result,
   puzzle,
+  postId,
 }: {
   result: LockResult;
   puzzle: Puzzle;
+  postId: string | undefined;
 }) {
+  const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>(
+    'ready'
+  );
   const cells = new Set(result.pathKey.split(';'));
+  const summary = resultSummary(result, postId);
   const share =
     result.totalSolves > 0 ? (result.pathCount / result.totalSolves) * 100 : 0;
   return (
     <section className="result-card" aria-labelledby="result-title">
       <div className="result-topline">
-        <span className="eyebrow">Expedition complete</span>
-        <span className="result-stamp">TRAIL LOCKED ✓</span>
+        <div>
+          <span className="eyebrow">Expedition complete</span>
+          <h2 id="result-title">A path of your own.</h2>
+        </div>
+        <div>
+          {copyState === 'manual' ? (
+            <textarea
+              className="manual-copy"
+              aria-label="Copy this result manually"
+              title="Copy this result manually"
+              readOnly
+              value={summary}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          ) : (
+            <button
+              type="button"
+              className="text-button copy-result"
+              onClick={async () =>
+                setCopyState((await copyResult(summary)) ? 'copied' : 'manual')
+              }
+            >
+              {copyState === 'copied' ? 'Copied ✓' : 'Copy result'}
+            </button>
+          )}
+          <span className="sr-only" role="status">
+            {copyState === 'copied'
+              ? 'Result copied to clipboard.'
+              : copyState === 'manual'
+                ? 'Clipboard unavailable. Select the result text to copy it manually.'
+                : ''}
+          </span>
+        </div>
       </div>
-      <h2 id="result-title">A path of your own.</h2>
       <p className="result-intro">
         You reached the summit. Here’s the mark you made.
       </p>
@@ -38,8 +76,10 @@ export function ResultCard({
           aria-label="Your locked path from start to summit"
         >
           {puzzle.grid.flatMap((row, r) =>
-            row.map((_, c) => (
-              <span key={`${r},${c}`} data-selected={cells.has(`${r},${c}`)} />
+            row.map((value, c) => (
+              <span key={`${r},${c}`} data-selected={cells.has(`${r},${c}`)}>
+                {value}
+              </span>
             ))
           )}
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { context } from '@devvit/web/client';
 import { validatePath } from '../shared/puzzle.ts';
+import { trailRules } from '../shared/rules.ts';
 import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
 import { ApiError, getStats, getToday, lockTrail } from './api.ts';
 import { Grid } from './Grid.tsx';
@@ -243,6 +244,19 @@ export function App() {
               Your own way to the summit.
             </div>
           </div>
+          <section className="how-to" aria-labelledby="how-to-title">
+            <h2 className="eyebrow" id="how-to-title">
+              How to play
+            </h2>
+            <ol className="field-notes">
+              {trailRules.map((rule, index) => (
+                <li key={rule}>
+                  <b aria-hidden="true">0{index + 1}</b>
+                  <span>{rule}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
           <button className="action" onClick={() => void beginTrail()}>
             {result ? 'Open daily trail' : 'Start trail'}
             <span aria-hidden="true">↗</span>
@@ -252,29 +266,6 @@ export function App() {
               {error}
             </p>
           )}
-          <ol className="field-notes">
-            <li>
-              <b>01</b>
-              <span>
-                Connect start to summit.
-                <small>Move up, down, left or right.</small>
-              </span>
-            </li>
-            <li>
-              <b>02</b>
-              <span>
-                Make the target exactly.
-                <small>No diagonals. No repeat cells.</small>
-              </span>
-            </li>
-            <li>
-              <b>03</b>
-              <span>
-                Take the uncommon route.
-                <small>Rarer trails earn a higher score.</small>
-              </span>
-            </li>
-          </ol>
         </section>
       ) : screen === 'play' ? (
         <section className="play-content">
@@ -321,7 +312,11 @@ export function App() {
           <h1 className="sr-only" ref={heading} tabIndex={-1}>
             Your trail result
           </h1>
-          <ResultCard result={result} puzzle={puzzle} />
+          <ResultCard
+            result={result}
+            puzzle={puzzle}
+            postId={context?.postId}
+          />
           <section className="community" aria-labelledby="community-title">
             <div className="section-heading">
               <div>

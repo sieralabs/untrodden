@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { context, reddit, redis } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import { generate } from '../shared/puzzle.ts';
+import { trailRules } from '../shared/rules.ts';
 import { redisKeys } from './redis.ts';
 
 const howTo =
-  'Find the path nobody else took! Move up, down, left or right from the start to the summit without revisiting a cell. ' +
-  'Add every number you touch, including the start and summit, to match the target. ' +
+  `Find the path nobody else took! ${trailRules.join(' ')} ` +
   'Any valid trail clears the day, but rarer trails score higher. The first player to find each route is credited as its discoverer.';
 
 type PostId = Post['id'];

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { EventSource } from '@devvit/protos/json/devvit/events/v1alpha/events.js';
+import type { reddit } from '@devvit/web/server';
 import { Hono } from 'hono';
 import { generate } from '../shared/puzzle.ts';
 import type { LockResult } from '../shared/types.ts';
@@ -125,8 +126,9 @@ function postFixture(mSetReply?: unknown[]) {
       async () => ({ id: postId, delete: deletePost }) as const
     ),
     submitComment: mock.fn(
-      async (): Promise<Omit<typeof comment, 'id'> & { id: `t1_${string}` }> =>
-        comment
+      async (
+        _options: Parameters<typeof reddit.submitComment>[0]
+      ): Promise<Omit<typeof comment, 'id'> & { id: `t1_${string}` }> => comment
     ),
     getCommentById: mock.fn(async () => comment),
   };
@@ -153,6 +155,12 @@ await test('the scheduled handler creates the UTC-day puzzle and pins a guide on
   assert.partialDeepStrictEqual(client.submitComment.mock.calls[0]?.arguments, [
     { id: postId },
   ]);
+  const submitted = client.submitComment.mock.calls[0]?.arguments[0];
+  assert.ok(submitted && 'text' in submitted);
+  assert.match(
+    submitted.text,
+    /Begin on Start and finish on Summit\. Move up, down, left or right\. Don’t reuse cells\. Add the numbers you visit, including Start and Summit, to match the target exactly\./
+  );
   assert.deepEqual(distinguish.mock.calls[0]?.arguments, [true]);
 });
 

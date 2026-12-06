@@ -74,7 +74,6 @@ button:disabled {
 .dayline,
 .map-label,
 .footer,
-.result-stamp,
 .heat-legend {
   font-family: 'Courier New', monospace;
   font-size: 10px;
@@ -214,9 +213,15 @@ h2 {
   border-color: #c9cebd;
   color: #586454;
 }
+.how-to {
+  margin: 12px 0;
+}
+.how-to h2 {
+  margin: 0 0 6px;
+}
 .field-notes {
   list-style: none;
-  margin: 25px 0 30px;
+  margin: 0;
   padding: 0;
   display: grid;
   gap: 15px;
@@ -232,12 +237,6 @@ h2 {
   font-size: 11px;
   color: var(--rust);
   padding-top: 2px;
-}
-.field-notes small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 2px;
 }
 .footer {
   border-top: 1px solid var(--line);
@@ -299,6 +298,7 @@ h2 {
   color: var(--rust);
 }
 .meter-copy {
+  max-width: 56%;
   text-align: right;
   font-size: 12px;
   line-height: 1.6;
@@ -375,6 +375,16 @@ h2 {
   background: var(--rust);
   border-color: var(--rust);
 }
+.cell[data-rejected='true'] {
+  outline: 2px solid var(--rust);
+  outline-offset: -3px;
+  animation: rejected 0.24s ease-out;
+}
+@keyframes rejected {
+  50% {
+    transform: translateX(2px);
+  }
+}
 .map-key {
   display: flex;
   justify-content: space-between;
@@ -411,6 +421,10 @@ h2 {
   margin: 0;
   color: var(--muted);
   line-height: 1.5;
+}
+.grid-tools [data-rejected='true'] {
+  color: var(--rust);
+  font-weight: bold;
 }
 .text-button {
   border: 0;
@@ -457,14 +471,6 @@ h2 {
   gap: 10px;
   margin-bottom: 22px;
 }
-.result-stamp {
-  font-size: 8px;
-  color: var(--forest);
-  border: 1px solid #8da27d;
-  padding: 5px;
-  transform: rotate(-3deg);
-  white-space: nowrap;
-}
 .result-card h2 {
   font-size: 34px;
   margin-bottom: 10px;
@@ -502,21 +508,37 @@ h2 {
   margin: 8px 0 0;
   line-height: 1.5;
 }
+.copy-result {
+  padding-inline: 8px;
+  font-weight: bold;
+}
+.manual-copy {
+  width: 80px;
+  height: 44px;
+  resize: none;
+  font: inherit;
+  font-size: 11px;
+}
 .mini-trail {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 4px;
   width: 104px;
   flex-shrink: 0;
-  transform: rotate(-5deg);
 }
 .mini-trail span {
   aspect-ratio: 1;
   background: #d3dcc6;
   border-radius: 2px;
+  display: grid;
+  place-items: center;
+  font:
+    12px Georgia,
+    serif;
 }
 .mini-trail [data-selected='true'] {
   background: var(--forest);
+  color: var(--paper);
 }
 .result-details {
   display: grid;
@@ -706,9 +728,6 @@ h2 {
     gap: 8px;
     font-size: 11px;
   }
-  .field-notes small {
-    font-size: 10px;
-  }
   .board {
     gap: 10px;
   }
@@ -811,9 +830,6 @@ h2 {
   .result-topline .eyebrow {
     font-size: 8px;
     letter-spacing: 0.6px;
-  }
-  .result-stamp {
-    font-size: 7px;
   }
   .result-card h2 {
     font-size: 30px;
@@ -968,7 +984,7 @@ h2 {
   }
   .field-notes {
     gap: 6px;
-    margin: 8px 0 0;
+    margin: 0;
   }
   .field-notes li {
     line-height: 1.25;
@@ -1053,12 +1069,15 @@ h2 {
   .result-card {
     padding: 7px 12px;
   }
-  .result-topline,
-  .result-card h2 {
+  .result-topline {
     margin-bottom: 5px;
   }
+  .result-card h2 {
+    margin-bottom: 0;
+  }
   .result-intro,
-  .return-note {
+  .return-note,
+  .screen-result .footer {
     display: none;
   }
   .score-row {
@@ -1072,8 +1091,8 @@ h2 {
     margin-top: 2px;
   }
   .mini-trail {
-    width: 56px;
-    gap: 3px;
+    width: 92px;
+    gap: 2px;
   }
   .result-details {
     margin: 7px 0;
@@ -1095,8 +1114,11 @@ h2 {
     margin: 0;
   }
   .heatmap {
-    width: 114px;
+    width: 148px;
     gap: 3px;
+  }
+  .heat-cell {
+    font-size: 16px;
   }
   .community-count {
     display: flex;
@@ -1118,6 +1140,9 @@ h2 {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .cell[data-rejected='true'] {
+    animation: none;
+  }
   * {
     transition: none !important;
     scroll-behavior: auto !important;

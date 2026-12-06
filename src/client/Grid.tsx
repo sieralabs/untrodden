@@ -1,6 +1,7 @@
-import { useRef } from 'react';
-import type { Dispatch, PointerEvent, SetStateAction } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
+import { meterMessage, visitCell } from './trail-input.ts';
 
 type Point = { x: number; y: number };
 
@@ -33,11 +34,25 @@ export function Grid({
 }: {
   puzzle: Puzzle;
   path: readonly Cell[];
-  onChange: Dispatch<SetStateAction<readonly Cell[]>>;
+  onChange: (path: readonly Cell[]) => void;
   disabled: boolean;
 }) {
   const selected = path.map(({ row, col }) => `${row},${col}`);
-  const drag = useRef<{ id: number; point: Point } | null>(null);
+  const pendingPath = useRef(path);
+  const drag = useRef<{
+    id: number;
+    point: Point;
+    cell: string | undefined;
+  } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    cell: string;
+    message: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
   const sum = puzzle.grid.reduce(
     (total, row, r) =>
       row.reduce(
@@ -48,22 +63,21 @@ export function Grid({
     0
   );
 
-  function visit(current: readonly Cell[], key: string): readonly Cell[] {
+  function changePath(next: readonly Cell[]) {
+    pendingPath.current = next;
+    onChange(next);
+    setFeedback(null);
+  }
+
+  function visit(key: string) {
     const [row, col] = key.split(',').map(Number) as [number, number];
-    const previous = current.findIndex(
-      (cell) => cell.row === row && cell.col === col
-    );
-    if (previous >= 0) return current.slice(0, previous + 1);
-    const last = current.at(-1);
-    if (!last)
-      return row === puzzle.start.row && col === puzzle.start.col
-        ? [{ row, col }]
-        : current;
-    if (last.row === puzzle.summit.row && last.col === puzzle.summit.col)
-      return current;
-    return Math.abs(last.row - row) + Math.abs(last.col - col) === 1
-      ? [...current, { row, col }]
-      : current;
+    const outcome = visitCell(puzzle, pendingPath.current, { row, col });
+    if (outcome.path) {
+      if (outcome.path !== pendingPath.current) changePath(outcome.path);
+    } else {
+      setFeedback({ cell: key, message: outcome.message });
+      navigator.vibrate?.(35);
+    }
   }
 
   function cellAt(grid: HTMLDivElement, element: Element | null) {
@@ -80,9 +94,10 @@ export function Grid({
     drag.current = {
       id: event.pointerId,
       point: { x: event.clientX, y: event.clientY },
+      cell,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-    onChange((current) => visit(current, cell));
+    visit(cell);
   }
 
   function extendDrag(event: PointerEvent<HTMLDivElement>) {
@@ -98,7 +113,6 @@ export function Grid({
       })
     );
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    const crossed: string[] = [];
     for (const sample of [...samples, event]) {
       const to = { x: sample.clientX, y: sample.clientY };
       const segment = cells
@@ -108,19 +122,19 @@ export function Grid({
         }))
         .filter(({ entry }) => Number.isFinite(entry))
         .sort((a, b) => a.entry - b.entry);
-      for (const { cell } of segment) crossed.push(cell);
+      for (const { cell } of segment) {
+        if (cell !== active.cell) visit(cell);
+        active.cell = cell;
+      }
+      active.cell = cells.find(
+        ({ rect }) =>
+          to.x >= rect.left &&
+          to.x < rect.right &&
+          to.y >= rect.top &&
+          to.y < rect.bottom
+      )?.cell;
       active.point = to;
     }
-    // Each move starts within the last cell: skip that first intersection.
-    onChange((current) => {
-      let next = current;
-      for (const cell of crossed) {
-        const last = next.at(-1);
-        if (last && cell === `${last.row},${last.col}`) continue;
-        next = visit(next, cell);
-      }
-      return next;
-    });
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>) {
@@ -141,11 +155,7 @@ export function Grid({
           </output>
         </div>
         <div className="meter-copy">
-          {sum > puzzle.target
-            ? 'Over target. Retrace a step.'
-            : sum === puzzle.target
-              ? 'At target. Are you at the summit?'
-              : `${puzzle.target - sum} to the target`}
+          <div aria-live="polite">{meterMessage(puzzle, path, sum)}</div>
           <small>
             {path.length} {path.length === 1 ? 'cell' : 'cells'} on your trail
           </small>
@@ -186,6 +196,7 @@ export function Grid({
                   key={cell}
                   className="cell"
                   data-cell={cell}
+                  data-rejected={feedback?.cell === cell || undefined}
                   data-landmark={
                     isStart ? 'start' : isSummit ? 'summit' : undefined
                   }
@@ -194,7 +205,7 @@ export function Grid({
                   aria-pressed={selected.includes(cell)}
                   onClick={(event) => {
                     if (event.detail !== 0) return;
-                    onChange((current) => visit(current, cell));
+                    if (!disabled) visit(cell);
                   }}
                 >
                   <span>{value}</span>
@@ -214,11 +225,13 @@ export function Grid({
         </div>
       </div>
       <div className="grid-tools">
-        <p id="grid-help">Drag or tap adjacent cells. Retrace to undo.</p>
+        <p id="grid-help" role="status" data-rejected={Boolean(feedback)}>
+          {feedback?.message ?? 'Drag or tap adjacent cells. Retrace to undo.'}
+        </p>
         <button
           className="text-button"
           disabled={disabled || !path.length}
-          onClick={() => onChange([])}
+          onClick={() => changePath([])}
         >
           Reset trail ↺
         </button>
