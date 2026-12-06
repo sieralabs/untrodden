@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { mock, test } from 'node:test';
+import { Hono } from 'hono';
+import { generate } from '../shared/puzzle.ts';
+import type { LockResult } from '../shared/types.ts';
+import { createApp } from './app.ts';
+import { postToday } from './daily-post.ts';
+import { applyTrailFlair } from './flair.ts';
+import { createMenu } from './menu.ts';
+import { redisKeys } from './redis.ts';
+import { createScheduler } from './scheduler.ts';
+import { createShare } from './share.ts';
+import { createTriggers } from './triggers.ts';
+
+const date = '2026-12-07';
+const subredditName = 'untrodden_test';
+const postId = 't3_trail';
+const guideId = 't1_guide';
+const shareId = 't1_share';
+const userId = 't2_player';
+
+function memoryStore() {
+  const values = new Map<string, string>();
+  const hashes = new Map<string, Map<string, string>>();
+  const del = async (...keys: string[]) => {
+    for (const key of keys) {
+      values.delete(key);
+      hashes.delete(key);
+    }
+  };
+  return {
+    async get(key: string) {
+      return values.get(key);
+    },
+    async set(key: string, value: string, options?: { nx?: boolean }) {
+      if (options?.nx && values.has(key)) return '';
+      values.set(key, value);
+      return 'OK';
+    },
+    async mSet(entries: Record<string, string>) {
+      for (const [key, value] of Object.entries(entries))
+        values.set(key, value);
+    },
+    del,
+    async watch() {
+      let key: string;
+      return {
+        async multi() {},
+        async del(watchedKey: string) {
+          key = watchedKey;
+        },
+        async exec() {
+          await del(key);
+        },
+        async unwatch() {},
+      };
+    },
+    async hSet(key: string, fields: Record<string, string>) {
+      const hash = hashes.get(key) ?? new Map<string, string>();
+      const count = Object.keys(fields).filter(
+        (field) => !hash.has(field)
+      ).length;
+      for (const [field, value] of Object.entries(fields))
+        hash.set(field, value);
+      hashes.set(key, hash);
+      return count;
+    },
+    async hKeys(key: string) {
+      return [...(hashes.get(key)?.keys() ?? [])];
+    },
+    async hDel(key: string, fields: string[]) {
+      return fields.filter((field) => hashes.get(key)?.delete(field)).length;
+    },
+  };
+}
+
+function postJson(app: Hono, path: string, body?: unknown) {
+  return app.request(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function postFixture() {
+  const store = memoryStore();
+  const distinguish = mock.fn(async (_sticky?: boolean) => {});
+  const comment = { id: guideId, distinguish } as const;
+  const client = {
+    submitCustomPost: mock.fn(async () => ({ id: postId }) as const),
+    submitComment: mock.fn(async () => comment),
+    getCommentById: mock.fn(async () => comment),
+  };
+  const now = () => new Date('2026-12-06T20:30:00-05:00');
+  const post = () => postToday(subredditName, { store, client, now });
+  return { store, client, distinguish, post };
+}
+
+await test('the scheduled handler creates the UTC-day puzzle and pins a guide on the custom post', async () => {
+  const { store, client, distinguish, post } = postFixture();
+  const response = await postJson(createScheduler(post), '/daily-post');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: 'created', postId });
+  assert.deepEqual(
+    JSON.parse((await store.get(redisKeys.puzzle(date)))!),
+    generate(date)
+  );
+  assert.equal(await store.get(redisKeys.post(date)), postId);
+  assert.equal(await store.get(redisKeys.postDate(postId)), date);
+  assert.partialDeepStrictEqual(
+    client.submitCustomPost.mock.calls[0]?.arguments,
+    [{ subredditName, postData: { date } }]
+  );
+  assert.partialDeepStrictEqual(client.submitComment.mock.calls[0]?.arguments, [
+    { id: postId },
+  ]);
+  assert.deepEqual(distinguish.mock.calls[0]?.arguments, [true]);
+});
+
+await test('the moderator action creates and navigates to the trail, then reuses it', async () => {
+  const { client, distinguish, post } = postFixture();
+  const menu = createMenu(post);
+  const first = await postJson(menu, '/post-today');
+  assert.deepEqual(await first.json(), {
+    showToast: 'Daily trail posted.',
+    navigateTo: 'https://www.reddit.com/comments/trail',
+  });
+  const second = await postJson(menu, '/post-today');
+  assert.deepEqual(await second.json(), {
+    showToast: "Today's trail is already posted.",
+    navigateTo: 'https://www.reddit.com/comments/trail',
+  });
+  assert.equal(client.submitCustomPost.mock.callCount(), 1);
+  assert.equal(client.submitComment.mock.callCount(), 1);
+  assert.equal(distinguish.mock.callCount(), 1);
+});
+
+await test('simultaneous scheduler and moderator requests submit a single post', async () => {
+  const { client, post } = postFixture();
+  const [cron, menu] = await Promise.all([
+    postJson(createScheduler(post), '/daily-post'),
+    postJson(createMenu(post), '/post-today'),
+  ]);
+  assert.equal(cron.status, 200);
+  assert.equal(menu.status, 200);
+  assert.deepEqual(await cron.json(), { status: 'created', postId });
+  assert.match((await menu.json()).showToast, /being posted/);
+  assert.equal(client.submitCustomPost.mock.callCount(), 1);
+});
+
+await test('a retry after pinning fails reuses the post and its guide', async () => {
+  const { store, client, distinguish, post } = postFixture();
+  distinguish.mock.mockImplementationOnce(async () => {
+    throw new Error('Temporary moderation failure');
+  });
+  await assert.rejects(post(), /Temporary moderation failure/);
+  assert.equal(await store.get(redisKeys.postDate(postId)), date);
+  assert.deepEqual(await post(), { status: 'existing', postId });
+  assert.equal(client.submitCustomPost.mock.callCount(), 1);
+  assert.equal(client.submitComment.mock.callCount(), 1);
+  assert.deepEqual(client.getCommentById.mock.calls[0]?.arguments, [guideId]);
+  assert.deepEqual(distinguish.mock.calls[1]?.arguments, [true]);
+});
+
+await test('post deletion removes indexed daily data, leaving unrelated data and streaks', async () => {
+  const { store, post } = postFixture();
+  await post();
+  const daily = [
+    redisKeys.paths(date),
+    redisKeys.first(date),
+    redisKeys.cells(date),
+    redisKeys.user(date, userId),
+  ];
+  await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
+  await store.hSet(redisKeys.participants(date), { [userId]: '1' });
+  await store.hSet(redisKeys.shares(postId), { [shareId]: userId });
+  await store.set(redisKeys.streak(userId), '3');
+  const otherDate = '2026-12-08';
+  await store.set(redisKeys.puzzle(otherDate), 'other puzzle');
+
+  const triggers = createTriggers(store);
+  const response = await postJson(triggers, '/on-post-delete', { postId });
+  assert.deepEqual(await response.json(), { status: 'cleaned' });
+  for (const key of [
+    ...daily,
+    redisKeys.post(date),
+    redisKeys.postDate(postId),
+    redisKeys.guide(postId),
+    redisKeys.puzzle(date),
+  ]) {
+    assert.equal(await store.get(key), undefined, key);
+  }
+  assert.deepEqual(await store.hKeys(redisKeys.participants(date)), []);
+  assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
+  assert.equal(await store.get(redisKeys.streak(userId)), '3');
+  assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
+  const duplicate = await postJson(triggers, '/on-post-delete', { postId });
+  assert.deepEqual(await duplicate.json(), { status: 'ignored' });
+});
+
+await test('comment deletion cleans the matching share or guide, not scores or unrelated comments', async () => {
+  const { store, post } = postFixture();
+  await post();
+  await store.hSet(redisKeys.shares(postId), {
+    [shareId]: userId,
+    t1_other: userId,
+  });
+  await store.set(redisKeys.user(date, userId), 'locked');
+  const triggers = createTriggers(store);
+
+  for (const commentId of [shareId, guideId]) {
+    const response = await postJson(triggers, '/on-comment-delete', {
+      postId,
+      commentId,
+    });
+    assert.deepEqual(await response.json(), { status: 'cleaned' });
+  }
+  assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), ['t1_other']);
+  assert.equal(await store.get(redisKeys.guide(postId)), undefined);
+  assert.equal(await store.get(redisKeys.user(date, userId)), 'locked');
+  const unrelated = await postJson(triggers, '/on-comment-delete', {
+    postId,
+    commentId: 't1_untracked',
+  });
+  assert.deepEqual(await unrelated.json(), { status: 'ignored' });
+});
+
+await test('share replies as the player using their stored result rather than request data', async () => {
+  const { store, post } = postFixture();
+  await post();
+  const result: LockResult = {
+    date,
+    pathKey: 'private-path',
+    rarityScore: 42,
+    discoverer: 'player',
+    streak: 3,
+    pathCount: 1,
+    totalSolves: 2,
+  };
+  await store.set(redisKeys.user(date, userId), JSON.stringify(result));
+  const url = 'https://www.reddit.com/comments/trail/title/share/';
+  const submitComment = mock.fn(async () => ({ id: shareId, url }) as const);
+  const app = createShare({
+    store,
+    client: { submitComment },
+    getContext: () => ({ postId, userId }),
+  });
+  const response = await postJson(app, '/share', {
+    rarityScore: 9999,
+    postId: 't3_other',
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { commentId: shareId, url });
+  assert.deepEqual(submitComment.mock.calls[0]?.arguments, [
+    {
+      id: postId,
+      runAs: 'USER',
+      text: `I cleared the UNTRODDEN trail for ${date}!\n\nRarity: 42 · Trail streak: 3 days`,
+    },
+  ]);
+  assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), [shareId]);
+});
+
+await test('share refuses anonymous users, unknown posts and players without their own lock', async () => {
+  const { store, post } = postFixture();
+  await post();
+  const submitComment = mock.fn(
+    async () => ({ id: shareId, url: '' }) as const
+  );
+  for (const [getContext, status] of [
+    [() => ({ postId }) as const, 401],
+    [() => ({ userId, postId: 't3_other' as const }), 404],
+    [() => ({ userId, postId }) as const, 409],
+  ] as const) {
+    const app = createShare({ store, client: { submitComment }, getContext });
+    assert.equal((await postJson(app, '/share')).status, status);
+  }
+  assert.equal(submitComment.mock.callCount(), 0);
+});
+
+await test('flair shows the streak and adds the discoverer title only when awarded', async () => {
+  const setUserFlair = mock.fn(async () => {});
+  const username = 'player';
+  await applyTrailFlair(
+    { subredditName, username, streak: 3, isDiscoverer: false },
+    { setUserFlair }
+  );
+  await applyTrailFlair(
+    { subredditName, username, streak: 3, isDiscoverer: true },
+    { setUserFlair }
+  );
+  assert.deepEqual(
+    setUserFlair.mock.calls.map((call) => call.arguments),
+    [
+      [{ subredditName, username, text: '3-day trail streak' }],
+      [
+        {
+          subredditName,
+          username,
+          text: 'Trail Discoverer · 3-day trail streak',
+        },
+      ],
+    ]
+  );
+});
+
+await test('the app mounts the share endpoint and both deletion handlers', async () => {
+  const app = createApp();
+  assert.equal(
+    (await postJson(app, '/internal/triggers/on-post-delete', {})).status,
+    400
+  );
+  assert.equal(
+    (await postJson(app, '/internal/triggers/on-comment-delete', {})).status,
+    400
+  );
+  assert.ok(
+    app.routes.some(
+      ({ method, path }) => method === 'POST' && path === '/api/share'
+    )
+  );
+});

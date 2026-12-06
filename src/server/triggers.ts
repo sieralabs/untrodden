@@ -1,13 +1,77 @@
+import { redis } from '@devvit/web/server';
 import { Hono } from 'hono';
+import { getGuide } from './daily-post.ts';
+import { redisKeys } from './redis.ts';
 
-export const triggers = new Hono();
+function thingId(value: unknown, prefix: 't1' | 't3') {
+  if (typeof value !== 'string') return;
+  const id = value.startsWith(`${prefix}_`) ? value.slice(3) : value;
+  if (/^[a-z0-9]+$/.test(id)) return `${prefix}_${id}`;
+}
 
-triggers.post('/on-post-delete', (context) => {
-  console.info('Deleted post cleanup is not implemented.');
-  return context.json({ status: 'placeholder' });
-});
+function field(body: unknown, key: string) {
+  return body && typeof body === 'object'
+    ? (body as Record<string, unknown>)[key]
+    : undefined;
+}
 
-triggers.post('/on-comment-delete', (context) => {
-  console.info('Deleted comment cleanup is not implemented.');
-  return context.json({ status: 'placeholder' });
-});
+export function createTriggers(
+  store: Pick<typeof redis, 'get' | 'del' | 'hKeys' | 'hDel'> = redis
+) {
+  const triggers = new Hono();
+
+  triggers.post('/on-post-delete', async (context) => {
+    const body: unknown = await context.req.json().catch(() => null);
+    const postId = thingId(field(body, 'postId'), 't3');
+    if (!postId) return context.json({ status: 'invalid-event' }, 400);
+    const date = await store.get(redisKeys.postDate(postId));
+    if (!date) return context.json({ status: 'ignored' });
+
+    const postKeys = [
+      redisKeys.postDate(postId),
+      redisKeys.guide(postId),
+      redisKeys.shares(postId),
+    ];
+    if ((await store.get(redisKeys.post(date))) !== postId) {
+      await store.del(...postKeys);
+      return context.json({ status: 'cleaned' });
+    }
+
+    const participants = await store.hKeys(redisKeys.participants(date));
+    await store.del(
+      ...postKeys,
+      redisKeys.post(date),
+      redisKeys.puzzle(date),
+      redisKeys.paths(date),
+      redisKeys.first(date),
+      redisKeys.cells(date),
+      redisKeys.participants(date),
+      ...participants.map((userId) => redisKeys.user(date, userId))
+    );
+    return context.json({ status: 'cleaned' });
+  });
+
+  triggers.post('/on-comment-delete', async (context) => {
+    const body: unknown = await context.req.json().catch(() => null);
+    const postId = thingId(field(body, 'postId'), 't3');
+    const commentId = thingId(field(body, 'commentId'), 't1');
+    if (!postId || !commentId)
+      return context.json({ status: 'invalid-event' }, 400);
+    if (!(await store.get(redisKeys.postDate(postId)))) {
+      return context.json({ status: 'ignored' });
+    }
+
+    const guide = await getGuide(store, postId);
+    if (guide?.id === commentId) {
+      await store.del(redisKeys.guide(postId));
+    }
+    const removed = await store.hDel(redisKeys.shares(postId), [commentId]);
+    return context.json({
+      status: guide?.id === commentId || removed ? 'cleaned' : 'ignored',
+    });
+  });
+
+  return triggers;
+}
+
+export const triggers = createTriggers();

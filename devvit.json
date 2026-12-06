@@ -39,7 +39,10 @@
   },
   "permissions": {
     "redis": true,
-    "reddit": true
+    "reddit": {
+      "enable": true,
+      "asUser": ["SUBMIT_COMMENT"]
+    }
   },
   "media": {
     "dir": "assets"

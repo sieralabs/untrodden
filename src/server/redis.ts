@@ -10,6 +10,12 @@ export const redisKeys = {
   user: (date: string, userId: string) => `day:${date}:user:${userId}`,
   streak: (userId: string) => `user:${userId}:streak`,
   cells: (date: string) => `day:${date}:cells`,
+  participants: (date: string) => `day:${date}:participants`,
+  post: (date: string) => `day:${date}:post`,
+  postDate: (postId: string) => `post:${postId}:date`,
+  postLease: (date: string) => `day:${date}:post-lease`,
+  guide: (postId: string) => `post:${postId}:guide`,
+  shares: (postId: string) => `post:${postId}:shares`,
 };
 
 type RedisTransaction = {

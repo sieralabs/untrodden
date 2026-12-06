@@ -36,7 +36,8 @@ await test(
       if (port) break;
     }
     assert.ok(port, 'The compiled server did not report a listening port');
-    const response = await fetch(`http://127.0.0.1:${port}/api/lock`, {
+    const base = `http://127.0.0.1:${port}`;
+    const response = await fetch(`${base}/api/lock`, {
       method: 'POST',
       headers: { 'devvit-subreddit': 't5_smoke' },
       signal: AbortSignal.timeout(3_000),
@@ -49,6 +50,12 @@ await test(
     assert.deepEqual(await response.json(), {
       error: 'Sign in to lock a trail.',
     });
+    const share = await fetch(`${base}/api/share`, {
+      method: 'POST',
+      headers: { 'devvit-subreddit': 't5_test' },
+      signal: AbortSignal.timeout(3_000),
+    });
+    assert.equal(share.status, 401);
   }
 );
 

@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { context, reddit, redis } from '@devvit/web/server';
+import type { Comment, Post } from '@devvit/web/server';
+import { generate } from '../shared/puzzle.ts';
+import { redisKeys } from './redis.ts';
+
+const howTo =
+  'Find the path nobody else took! Move up, down, left or right from the start to the summit without revisiting a cell. ' +
+  'Add every number you touch, including the start and summit, to match the target. ' +
+  'Any valid trail clears the day, but rarer trails score higher. The first player to find each route is credited as its discoverer.';
+
+type PostId = Post['id'];
+type Guide = { id: Comment['id']; pinned: boolean };
+type PostStore = Pick<typeof redis, 'get' | 'set' | 'mSet'> & {
+  watch(key: string): Promise<{
+    multi(): Promise<void>;
+    del(key: string): Promise<unknown>;
+    exec(): Promise<unknown>;
+    unwatch(): Promise<unknown>;
+  }>;
+};
+
+export async function getGuide(
+  store: Pick<typeof redis, 'get'>,
+  postId: string
+) {
+  const value = await store.get(redisKeys.guide(postId));
+  return value ? (JSON.parse(value) as Guide) : undefined;
+}
+
+type PostOutcome =
+  | { status: 'created' | 'existing'; postId: PostId }
+  | { status: 'busy' | 'no-subreddit' };
+
+export async function postToday(
+  subredditName: string | undefined,
+  {
+    store = redis,
+    client = reddit,
+    now = () => new Date(),
+  }: {
+    store?: PostStore;
+    client?: {
+      submitCustomPost(
+        options: Parameters<typeof reddit.submitCustomPost>[0]
+      ): Promise<Pick<Post, 'id'>>;
+      submitComment(
+        options: Parameters<typeof reddit.submitComment>[0]
+      ): Promise<Pick<Comment, 'id' | 'distinguish'>>;
+      getCommentById(
+        id: Comment['id']
+      ): Promise<Pick<Comment, 'id' | 'distinguish'>>;
+    };
+    now?: () => Date;
+  } = {}
+): Promise<PostOutcome> {
+  if (!subredditName) return { status: 'no-subreddit' };
+
+  const time = now();
+  const date = time.toISOString().slice(0, 10);
+  const lease = redisKeys.postLease(date);
+  const token = randomUUID();
+  const acquired = await store.set(lease, token, {
+    nx: true,
+    expiration: new Date(time.getTime() + 120_000),
+  });
+  if (acquired !== 'OK') return { status: 'busy' };
+
+  try {
+    const storedPost = (await store.get(redisKeys.post(date))) as
+      PostId | undefined;
+    let postId = storedPost;
+    if (!postId) {
+      await store.set(redisKeys.puzzle(date), JSON.stringify(generate(date)), {
+        nx: true,
+      });
+      const post = await client.submitCustomPost({
+        subredditName,
+        title: `UNTRODDEN — Daily Trail for ${date}`,
+        postData: { date },
+        textFallback: { text: howTo },
+      });
+      postId = post.id;
+      await store.mSet({
+        [redisKeys.post(date)]: postId,
+        [redisKeys.postDate(postId)]: date,
+      });
+    }
+
+    const guideKey = redisKeys.guide(postId);
+    const guide = await getGuide(store, postId);
+    if (!guide?.pinned) {
+      const comment = guide
+        ? await client.getCommentById(guide.id)
+        : await client.submitComment({ id: postId, text: howTo });
+      const id = comment.id;
+      if (!guide) {
+        await store.set(guideKey, JSON.stringify({ id, pinned: false }));
+      }
+      await comment.distinguish(true);
+      await store.set(guideKey, JSON.stringify({ id, pinned: true }));
+    }
+
+    return { status: storedPost ? 'existing' : 'created', postId };
+  } finally {
+    const transaction = await store.watch(lease);
+    if ((await store.get(lease)) === token) {
+      await transaction.multi();
+      await transaction.del(lease);
+      await transaction.exec();
+    } else {
+      await transaction.unwatch();
+    }
+  }
+}
+
+export const postTodayInContext = () => postToday(context.subredditName);
