@@ -1,14 +1,141 @@
+https://github.com/user-attachments/assets/7e108454-e19e-4f8f-9902-5b450f94e0de
+
+<div align="center">
+
 # UNTRODDEN
 
-**Find the path nobody else took.** UNTRODDEN is a daily path-sum puzzle for the Reddit Game of the Day Hackathon.
+<p><strong>Find the path nobody else took.</strong></p>
+
+<p>A daily 5×5 path-sum puzzle that lives inside Reddit posts. One target, many valid trails — the rarer your trail, the higher your score.</p>
+
+<p>
+  <a href="https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/"><img src="https://img.shields.io/badge/Play_Live-r%2Funtrodden__puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Play Live on Reddit" /></a>
+  <a href="https://youtu.be/zx5oWTGJU9I"><img src="https://img.shields.io/badge/Demo-37s_Walkthrough-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo Video" /></a>
+  <a href="https://developers.reddit.com/apps/untrodden-puzzle"><img src="https://img.shields.io/badge/Devvit_App-untrodden--puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Devvit App" /></a>
+</p>
+
+<p>
+  <a href="https://developers.reddit.com/docs"><img src="https://img.shields.io/badge/Devvit-0.15.4-FF4500?style=flat-square&logo=reddit&logoColor=white" alt="Devvit 0.15.4" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.3-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19.3" /></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6.0" /></a>
+  <a href="https://hono.dev/"><img src="https://img.shields.io/badge/Hono-4.13-E36002?style=flat-square" alt="Hono 4.13" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="License: MIT" /></a>
+</p>
+
+<p>
+  <a href="#why-untrodden">Why UNTRODDEN</a> ·
+  <a href="#how-to-play">How to Play</a> ·
+  <a href="#what-makes-it-daily">What Makes It Daily</a> ·
+  <a href="#live-links">Live Links</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#local-development">Local Development</a>
+</p>
+
+</div>
+
+---
+
+![UNTRODDEN result screen — rarity 100/100, discoverer, and community heatmap](docs/banner.png)
+
+UNTRODDEN is a daily puzzle game for the **Reddit Game of the Day Hackathon**. Every day a new 5×5 grid of numbers appears in a Reddit post. Drag a path from **START** to **SUMMIT** so the numbers on your trail add up to the day's target exactly. Any valid trail clears the day — but the fewer players who find your trail, the higher your **rarity score**. The first player to find a trail is credited as its **discoverer** for the day.
+
+> [!NOTE]
+> The game runs natively inside Reddit posts via **Reddit Devvit** — no separate app, no install, no login beyond Reddit. The daily puzzle is deterministic (seeded by UTC date), so every player faces the same grid, and the server is the authority for scoring and the one-trail-per-day rule.
+
+---
+
+## Why UNTRODDEN
+
+Most daily puzzles have one answer. UNTRODDEN has many — and that changes the game.
+
+- **Rarity scoring, not just solving.** A correct trail is the entry ticket, not the finish line. Your score depends on how few other players took the same path, so the interesting decision is *which* trail to take, not just *whether* you can solve it. First solver of a trail scores 100.
+- **Discoverer credit.** The first player to lock a trail is named on it for the day. It turns a solo puzzle into a race to find the path nobody else thought of.
+- **A community heatmap, not a leaderboard alone.** After you lock, you see the paths everyone took — "The paths we take" — a shared picture of the day's thinking, not just a rank list.
+- **A real daily loop.** One trail per player per day, a streak that counts consecutive UTC days, an archive of past trails to practice, and a rarity-first leaderboard where the fastest time breaks ties. There is a reason to come back tomorrow.
+- **Practice without penalty.** Past daily trails can be replayed in practice mode. Practice never touches your streak or rank, so learning the game costs nothing.
+
+| Capability | Typical daily puzzle (Wordle-style) | UNTRODDEN |
+| :--- | :--- | :--- |
+| **Valid solutions** | One answer per day | Many valid trails per day |
+| **What scores** | Solved or not | **Rarity** — how few others took your trail |
+| **Social layer** | Share a grid of squares | **Discoverer credit + community heatmap** |
+| **Replay value** | None after solving | **Practice archive** of every past day |
+| **Retention** | Streak only | **Streak + archive + rarity-first leaderboard** |
+| **Where it lives** | A separate site or app | **Inside the Reddit post itself (Devvit)** |
+
+---
 
 ## How to play
 
-Drag a path across the 5×5 number grid from the start cell to the summit. Move up, down, left, or right without revisiting a cell. Add the numbers on your trail, including the start and summit: the sum must match the day's target exactly. Any valid trail clears the day, but the fewer players who find your trail, the higher your rarity score. The first player to find a trail is credited as its discoverer for the day.
+1. Open the day's post in r/untrodden_puzzle.
+2. Drag (or tap) adjacent cells — up, down, left, or right — from **START** (top-left) to **SUMMIT** (bottom-right), without revisiting a cell.
+3. The numbers on your trail must add up to the day's **target** exactly.
+4. Tap **Lock trail**. Your rarity score, discoverer credit, streak, and trail frequency appear, along with the community heatmap.
+5. Come back tomorrow — a new grid, a new target, a new race for the rarest path.
 
-**Development status:** The server stores one puzzle per UTC day and accepts one valid lock per signed-in player per day. At lock time, rarity is the percentage of other solvers who chose a different trail (100 for the day's first solver). A streak counts consecutive UTC days solved. Community stats are available once you lock a trail for that day. Daily Reddit posts carry their UTC date; older posts show a closed-day notice rather than another day's puzzle.
+Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an earlier cell to retrace, or use **Reset trail**.
 
-**Client:** The daily puzzle loads from `/api/today`. Drag a continuous trail, tap adjacent cells, or use Tab and Enter/Space. Select an earlier cell to retrace, or use Reset trail. Lock trail becomes available only for a valid solution; `/api/lock` confirms the result before showing your rarity, discoverer, streak and trail frequency. The community heatmap loads actual cell counts from `/api/stats`, with a separate retry if community data is unavailable. The server is the authority for scoring and the one-trail-per-day rule.
+---
+
+## What makes it daily
+
+- **One puzzle per UTC day.** The grid and target are generated from a date seed, so the puzzle is identical for every player and changes at midnight UTC.
+- **One lock per player per day.** The server enforces it — the client cannot lock twice.
+- **Streaks count consecutive UTC days solved.** Miss a day and the streak resets to 1.
+- **A new post every day, automatically.** The app's scheduler posts the day's trail to the subreddit at 00:00 UTC (07:00 WIB). Moderators can also post it on demand from the subreddit menu ("Post today's trail").
+- **Archive.** Every past day's trail is listed and playable in practice mode.
+- **Leaderboard.** Ranked by rarity first, fastest time breaks ties. Untimed runs are excluded.
+
+---
+
+## Live links
+
+| Surface | URL | Purpose |
+| :--- | :--- | :--- |
+| **Play live** | [r/untrodden_puzzle — Daily Trail for 2026-12-06](https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/) | The demo post judges play in (public subreddit, under 200 members) |
+| **Demo video** | [youtu.be/zx5oWTGJU9I](https://youtu.be/zx5oWTGJU9I) | 37-second walkthrough: practice drag, summit, rarity 100/100, heatmap, archive, leaderboard |
+| **Devvit app** | [developers.reddit.com/apps/untrodden-puzzle](https://developers.reddit.com/apps/untrodden-puzzle) | The app listing (private — upload + playtest only, not published) |
+| **Subreddit** | [r/untrodden_puzzle](https://www.reddit.com/r/untrodden_puzzle/) | The public demo community |
+
+*Built for the Reddit Game of the Day Hackathon — $35,000 prize pool, Best Daily Game $15,000. Submissions close 9 Dec 2026, 09:00 WIB.*
+
+---
+
+## Architecture
+
+A Hono server (TypeScript) behind a React client, running on Devvit with Redis as the store. The server is the authority for scoring and the one-trail-per-day rule; the client never decides a score.
+
+```mermaid
+flowchart LR
+  UI["React client (App, Grid, ResultCard, Heatmap)"] -->|GET /api/today| API["Hono server (/api/*)"]
+  UI -->|POST /api/lock| API
+  UI -->|GET /api/stats| API
+  API --> Redis["Redis — puzzles, locks, trails, streaks"]
+  API --> Puzzle["Seeded generator (shared/puzzle.ts)"]
+  Scheduler["Scheduler — daily-post cron 0 0 * * *"] -->|POST /internal/cron/daily-post| API
+  Menu["Subreddit menu — Post today's trail"] -->|POST /internal/menu/post-today| API
+  API --> Reddit["Reddit API — posts, comments"]
+```
+
+- **Deterministic puzzles.** `src/shared/puzzle.ts` generates the 5×5 grid from a date seed (`seededRandom(date)`); cell values are 1–9, START is (0,0), SUMMIT is (4,4), and the target is the sum along a seeded walk from START to SUMMIT — so a solution always exists.
+- **Rarity.** `src/server/scoring.ts` — first solver of a trail scores 100; otherwise `round(100 × (totalSolves − pathCount) / (totalSolves − 1))`.
+- **Streaks.** Consecutive UTC days solved; a missed day resets the count to 1.
+- **Server authority.** Lock validation, rarity, discoverer, and the one-trail-per-day rule all run server-side (`src/server/api.ts`, `src/server/redis.ts`). Local route tests use in-memory storage and identities.
+- **Daily posts.** The scheduler posts each day's trail at 00:00 UTC; a moderator menu item posts it on demand. Post and comment deletions are handled by triggers (`src/server/triggers.ts`).
+
+### Project layout
+
+```
+src/
+  shared/          puzzle generation, seeded RNG, shared types
+  server/          Hono app, /api routes, Redis store, scheduler, menu, triggers
+  client/          React app — App, Grid, ResultCard, Heatmap, TrailArt
+devvit.json        app config (post entry, server entry, scheduler, menu)
+assets/            icon.svg + splash.svg (placeholders)
+tools/             dev tooling
+```
+
+---
 
 ## Local development
 
@@ -21,10 +148,14 @@ npm run test:types
 npm test
 ```
 
-Run the build before the smoke test, which starts the compiled server and exercises the three screens from the compiled client. The built server is at `dist/server/index.cjs`; the client is at `dist/client/index.html`.
+Run the build before the smoke test, which starts the compiled server and exercises the screens from the compiled client. The built server is at `dist/server/index.cjs`; the client is at `dist/client/index.html`.
 
 The server uses Reddit request metadata and Redis in production. Local route tests use in-memory storage and identities.
 
-Reddit login and private playtesting (`npm run dev`) are left to the project owner. Do not publish this skeleton. The original icon and splash in `assets/` are placeholders.
+Reddit login and private playtesting (`npm run dev`) are left to the project owner. Do not publish this app.
+
+---
+
+## License
 
 Project code is MIT-licensed; the upstream React template notice is retained in [LICENSE.template](LICENSE.template).
