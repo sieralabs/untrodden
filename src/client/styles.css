@@ -1,0 +1,139 @@
+:root {
+  color-scheme: light;
+  color: #29231a;
+  background: #f4ebd6;
+  font-family: system-ui, sans-serif;
+  --forest: #254a36;
+  --paper: #fff8e8;
+  --line: #897755;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 3px solid #694219;
+  outline-offset: 2px;
+}
+
+.trail {
+  max-width: 30rem;
+  padding: 1rem;
+  margin: 0 auto;
+}
+
+.eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--forest);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+figcaption {
+  font-family: Georgia, serif;
+}
+h1 {
+  margin: 0;
+  color: var(--forest);
+  font-size: clamp(1.7rem, 8vw, 3rem);
+}
+h2 {
+  margin-block: 0.65rem 0;
+}
+p {
+  margin-block: 0.65rem;
+}
+
+.action,
+.cell[aria-pressed='true'] {
+  color: var(--paper);
+  background: var(--forest);
+  border: 1px solid var(--forest);
+}
+
+.action {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border-radius: 0.35rem;
+}
+
+.board,
+.heatmap {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+  max-width: 23rem;
+}
+
+.board {
+  touch-action: none;
+  user-select: none;
+}
+
+.cell {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 0.1rem;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  font-weight: 700;
+}
+
+.cell small {
+  font-size: 0.65rem;
+}
+output,
+dt,
+figcaption {
+  font-weight: 700;
+}
+
+.result-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+dd {
+  margin: 0.2rem 0 0;
+}
+figure {
+  margin: 0 0 1rem;
+}
+figcaption {
+  margin-bottom: 0.35rem;
+}
+.heatmap {
+  width: 10rem;
+}
+.heatmap span {
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.heatmap [data-level='1'] {
+  background: #c1ccaa;
+}
+.heatmap [data-level='2'] {
+  background: #718b62;
+}
+.heatmap [data-level='3'] {
+  background: var(--forest);
+}
