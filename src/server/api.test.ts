@@ -60,12 +60,13 @@ async function fixture() {
     assert.equal(res.status, 200);
     return res.json() as Promise<LockResult>;
   }
-  async function stats(): Promise<DayStats> {
-    const response = await app().request('/api/stats');
+  async function stats(day?: string): Promise<DayStats> {
+    const query = day === undefined ? '' : `?date=${day}`;
+    const response = await app(alice).request(`/api/stats${query}`);
     assert.equal(response.status, 200);
     return response.json() as Promise<DayStats>;
   }
-  return { app, board, redis, result, stats, submit, useDay };
+  return { app, board, redis, result, stats, store, submit, useDay };
 }
 
 await test('today generates and persists the UTC puzzle and serves the saved board', async () => {
@@ -97,7 +98,7 @@ await test('today generates and persists the UTC puzzle and serves the saved boa
 });
 
 await test('lock rejects bad submissions and leaves stats and streaks untouched', async () => {
-  const { app, redis, stats, submit } = await fixture();
+  const { app, board, redis, store, submit } = await fixture();
   assert.equal((await submit(undefined)).status, 401);
   for (const body of ['{', '{}', JSON.stringify({ date, path: [null] })]) {
     assert.equal(
@@ -124,13 +125,32 @@ await test('lock rejects bad submissions and leaves stats and streaks untouched'
   for (const path of invalid) {
     assert.equal((await submit(alice, path)).status, 422, pathKey(path));
   }
-  assert.deepEqual(await stats(), {
+  assert.deepEqual(await store.stats(board), {
     date,
     totalSolves: 0,
     pathCounts: {},
     cellCounts: grid.map((row) => row.map(() => 0)),
   });
   assert.equal(await redis.get(redisKeys.streak(alice.id)), undefined);
+});
+
+await test('stats do not reveal winning trails to viewers who have not locked that day', async () => {
+  const { app, result, stats, submit, useDay } = await fixture();
+  await result(submit(alice));
+  assert.equal((await app().request('/api/stats')).status, 401);
+  const rejected = await app(bob).request('/api/stats');
+  assert.equal(rejected.status, 403);
+  assert.deepEqual(await rejected.json(), {
+    error: 'Lock a trail before viewing its stats.',
+  });
+  assert.deepEqual((await stats()).pathCounts, { [pathKey(trail)]: 1 });
+  await useDay('2026-12-07');
+  assert.equal((await app(alice).request('/api/stats')).status, 403);
+  assert.equal(
+    (await app(alice).request('/api/stats?date=not-a-date')).status,
+    400
+  );
+  assert.deepEqual((await stats(date)).pathCounts, { [pathKey(trail)]: 1 });
 });
 
 await test('lock scores against recorded solves, credits the original discoverer, and replays the same result', async () => {
@@ -189,10 +209,10 @@ await test('concurrent locks preserve unique user locks, counts, and the first d
 });
 
 await test('streaks increment on consecutive UTC days, reset after gaps, and do not leak day stats', async () => {
-  const { result, stats, submit, useDay } = await fixture();
+  const { result, store, submit, useDay } = await fixture();
   assert.equal((await result(submit(alice))).streak, 1);
-  await useDay('2026-12-07');
-  assert.equal((await stats()).totalSolves, 0);
+  const next = await useDay('2026-12-07');
+  assert.equal((await store.stats(next)).totalSolves, 0);
   const second = await result(submit(alice, alternate));
   assert.equal(second.streak, 2);
   assert.deepEqual(await result(submit(alice)), second);
@@ -200,13 +220,25 @@ await test('streaks increment on consecutive UTC days, reset after gaps, and do 
   assert.equal((await result(submit(alice))).streak, 1);
 });
 
+await test('an exact retry after UTC rollover returns the receipt without accepting old submissions', async () => {
+  const { result, stats, submit, useDay } = await fixture();
+  const first = await result(submit(alice));
+  await useDay('2026-12-07');
+  assert.deepEqual(await result(submit(alice, trail, date)), first);
+  assert.equal((await submit(alice, alternate, date)).status, 409);
+  assert.equal((await submit(bob, trail, date)).status, 409);
+  assert.equal((await stats(date)).totalSolves, 1);
+  assert.equal((await result(submit(alice))).streak, 2);
+});
+
 await test('only the transaction that creates a lock reports it as new', async () => {
-  const { board, redis } = await fixture();
-  const store = createGameStore(redis);
+  const { board, redis, store } = await fixture();
+  redis.abortWithNull = true;
   const outcomes = await Promise.all([
     store.lock(board, alice, trail),
     store.lock(board, alice, alternate),
   ]);
+  assert.ok(redis.conflicts > 0);
   const created = outcomes.find(
     (outcome) => outcome.status === 'locked' && outcome.created
   );

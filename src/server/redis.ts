@@ -15,7 +15,7 @@ export const redisKeys = {
 type RedisTransaction = {
   multi(): Promise<void>;
   mSet(values: Record<string, string>): Promise<unknown>;
-  exec(): Promise<unknown[]>;
+  exec(): Promise<unknown[] | null>;
   discard(): Promise<void>;
 };
 
@@ -41,6 +41,13 @@ function emptyCells(puzzle: Puzzle): number[][] {
 }
 
 export function createGameStore(redis: RedisStorage) {
+  async function savedLock(
+    date: string,
+    userId: string
+  ): Promise<LockResult | undefined> {
+    return read<LockResult>(await redis.get(redisKeys.user(date, userId)));
+  }
+
   async function puzzle(date: string): Promise<Puzzle> {
     const key = redisKeys.puzzle(date);
     const saved = read<Puzzle>(await redis.get(key));
@@ -136,10 +143,10 @@ export function createGameStore(redis: RedisStorage) {
         });
         const replies = await transaction.exec();
         executed = true;
-        if (replies[0] === 'OK') {
+        if (replies?.[0] === 'OK') {
           return { status: 'locked', result, created: true };
         }
-        if (replies.length !== 0) throw new Error('Unable to commit trail');
+        if (replies?.length) throw new Error('Unable to commit trail');
       } finally {
         if (!executed) await transaction.discard();
       }
@@ -149,5 +156,5 @@ export function createGameStore(redis: RedisStorage) {
     return { status: 'busy' };
   }
 
-  return { puzzle, stats, lock };
+  return { puzzle, stats, lock, savedLock };
 }

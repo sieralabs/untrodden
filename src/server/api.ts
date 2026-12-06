@@ -1,6 +1,6 @@
 import { context, reddit, redis } from '@devvit/web/server';
 import { Hono } from 'hono';
-import { validatePath } from '../shared/puzzle.ts';
+import { pathKey, validatePath } from '../shared/puzzle.ts';
 import type { Cell } from '../shared/types.ts';
 import { createGameStore, type Player } from './redis.ts';
 
@@ -20,6 +20,8 @@ const production: ApiDependencies = {
   now: () => new Date(),
 };
 
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
 function isCell(value: unknown): value is Cell {
   return (
     typeof value === 'object' &&
@@ -37,7 +39,7 @@ function parseLock(body: unknown): { date: string; path: Cell[] } | undefined {
     body === null ||
     !('date' in body) ||
     typeof body.date !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(body.date) ||
+    !datePattern.test(body.date) ||
     !('path' in body) ||
     !Array.isArray(body.path) ||
     body.path.length === 0 ||
@@ -83,7 +85,15 @@ export function createApi({
       );
     }
     const dayChanged = { error: 'The daily puzzle has changed.' };
-    if (submission.date !== date) return request.json(dayChanged, 409);
+    if (submission.date !== date) {
+      if (submission.date < date) {
+        const receipt = await store.savedLock(submission.date, actor.id);
+        if (receipt?.pathKey === pathKey(submission.path)) {
+          return request.json(receipt);
+        }
+      }
+      return request.json(dayChanged, 409);
+    }
 
     const puzzle = await store.puzzle(date);
     if (!validatePath(puzzle, submission.path)) {
@@ -104,9 +114,26 @@ export function createApi({
     );
   });
 
-  api.get('/stats', async (request) =>
-    request.json(await store.stats(await store.puzzle(today())))
-  );
+  api.get('/stats', async (request) => {
+    const current = today();
+    const date = request.req.query('date') ?? current;
+    if (!datePattern.test(date) || date > current) {
+      return request.json(
+        { error: 'Send a current or past puzzle date.' },
+        400
+      );
+    }
+    const actor = await player();
+    if (!actor)
+      return request.json({ error: 'Sign in to view trail stats.' }, 401);
+    if (!(await store.savedLock(date, actor.id))) {
+      return request.json(
+        { error: 'Lock a trail before viewing its stats.' },
+        403
+      );
+    }
+    return request.json(await store.stats(await store.puzzle(date)));
+  });
 
   return api;
 }

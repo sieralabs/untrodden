@@ -3,6 +3,7 @@ import type { RedisStorage } from './redis.ts';
 export class MemoryRedis implements RedisStorage {
   private data = new Map<string, string>();
   private versions = new Map<string, number>();
+  abortWithNull = false;
   conflicts = 0;
 
   private write(key: string, value: string) {
@@ -38,7 +39,7 @@ export class MemoryRedis implements RedisStorage {
           keys.some((key, index) => this.versions.get(key) !== snapshot[index])
         ) {
           this.conflicts++;
-          return [];
+          return this.abortWithNull ? null : [];
         }
         for (const [key, value] of Object.entries(writes))
           this.write(key, value);

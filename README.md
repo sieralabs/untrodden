@@ -6,7 +6,7 @@
 
 Drag a path across the 5×5 number grid from the start cell to the summit. Move up, down, left, or right without revisiting a cell. Add the numbers on your trail, including the start and summit: the sum must match the day's target exactly. Any valid trail clears the day, but the fewer players who find your trail, the higher your rarity score. The first player to find a trail is credited as its discoverer for the day.
 
-**Development status:** The server stores one puzzle per UTC day and accepts one valid lock per signed-in player per day. At lock time, rarity is the percentage of other solvers who chose a different trail (100 for the day's first solver). A streak counts consecutive UTC days solved. The client still previews example results, and daily posting is not active.
+**Development status:** The server stores one puzzle per UTC day and accepts one valid lock per signed-in player per day. At lock time, rarity is the percentage of other solvers who chose a different trail (100 for the day's first solver). A streak counts consecutive UTC days solved. Community stats are available once you lock a trail for that day. The client still previews example results, and daily posting is not active.
 
 ## Local development
 
