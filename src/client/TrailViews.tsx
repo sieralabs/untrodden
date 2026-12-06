@@ -32,11 +32,11 @@ export function TrailClock({
 
 export function Archive({
   today,
-  onBack,
+  onHome,
   onSelect,
 }: {
   today: string;
-  onBack: () => void;
+  onHome: () => void;
   onSelect: (date: string) => Promise<void>;
 }) {
   const [pages, setPages] = useState([today]);
@@ -83,9 +83,6 @@ export function Archive({
         <h1 id="archive-title" tabIndex={-1} ref={title}>
           Trail archive
         </h1>
-        <button className="text-button" onClick={onBack} disabled={opening}>
-          Back
-        </button>
       </div>
       <p>Play past trails for practice. No streak or ranking changes.</p>
       {error && <p role="alert">{error}</p>}
@@ -105,6 +102,9 @@ export function Archive({
         ))}
       </ul>
       <div className="view-actions">
+        <button className="text-button" onClick={onHome}>
+          ← Home
+        </button>
         <button
           className="text-button"
           disabled={opening || pages.length < 2}
@@ -132,10 +132,12 @@ export function Archive({
 
 export function Rankings({
   date,
-  onBack,
+  onHome,
+  onResult,
 }: {
   date: string;
-  onBack: () => void;
+  onHome: () => void;
+  onResult: (() => void) | undefined;
 }) {
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [failed, setFailed] = useState(false);
@@ -163,9 +165,16 @@ export function Rankings({
         <h1 id="leaderboard-title" tabIndex={-1} ref={title}>
           Leaderboard
         </h1>
-        <button className="text-button" onClick={onBack}>
-          Back
-        </button>
+        <div className="view-actions">
+          <button className="text-button" onClick={onHome}>
+            ← Home
+          </button>
+          {onResult && (
+            <button className="text-button" onClick={onResult}>
+              Back to result
+            </button>
+          )}
+        </div>
       </div>
       <p>{date} · Rarity first, fastest time breaks ties.</p>
       {failed ? (

@@ -288,28 +288,28 @@ export function App() {
     setScreen(result ? 'result' : 'play');
   }
 
-  const showHome =
-    screen === 'result' || screen === 'archive' || screen === 'leaderboard';
+  function goHome() {
+    if (locking || hinting) return;
+    archiveRequest.current++;
+    setError('');
+    if (practice) {
+      setPractice(null);
+      setPath([]);
+    }
+    setScreen('start');
+  }
 
   return (
     <main className={`trail screen-${screen}`}>
       <header className="masthead">
         <a
-          className={showHome ? 'wordmark wordmark-with-home' : 'wordmark'}
+          className="wordmark"
           href="#"
           onClick={(event) => {
             event.preventDefault();
-            if (!locking && !hinting) {
-              archiveRequest.current++;
-              setError('');
-              if (practice) {
-                setPractice(null);
-                setPath([]);
-              }
-              setScreen('start');
-            }
+            goHome();
           }}
-          aria-label={showHome ? 'Back to home' : 'UNTRODDEN home'}
+          aria-label="UNTRODDEN home"
         >
           <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
             <path
@@ -320,9 +320,8 @@ export function App() {
             <path d="m9 19 2-4 5 8" stroke="currentColor" strokeWidth="2" />
           </svg>
           UNTRODDEN
-          {showHome && <span className="home-label">← Back to home</span>}
         </a>
-        {!showHome && <span className="edition">A DAILY PATH PUZZLE</span>}
+        <span className="edition">A DAILY PATH PUZZLE</span>
       </header>
       <div className="dayline">
         <span>
@@ -351,13 +350,16 @@ export function App() {
       ) : screen === 'archive' ? (
         <Archive
           today={puzzle.date}
-          onBack={() => setScreen('start')}
+          onHome={goHome}
           onSelect={openArchivedPractice}
         />
       ) : screen === 'leaderboard' ? (
         <Rankings
           date={result?.date ?? puzzle.date}
-          onBack={() => setScreen(rankReturn)}
+          onHome={goHome}
+          onResult={
+            rankReturn === 'result' ? () => setScreen('result') : undefined
+          }
         />
       ) : screen === 'practice-result' && practice ? (
         <section className="secondary-view practice-result">
@@ -549,6 +551,9 @@ export function App() {
                 <h2 id="community-title">The paths we take</h2>
               </div>
               <div className="view-actions">
+                <button className="text-button" onClick={goHome}>
+                  ← Home
+                </button>
                 <button
                   className="text-button"
                   onClick={() => openRankings('result')}

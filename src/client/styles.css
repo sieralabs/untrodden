@@ -69,18 +69,6 @@ button:disabled {
   width: 29px;
   height: 29px;
 }
-.wordmark-with-home {
-  flex: 1;
-  min-height: 44px;
-  margin-block: -8px;
-}
-.home-label {
-  margin-left: auto;
-  font: bold 12px Arial, Helvetica, sans-serif;
-  letter-spacing: normal;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .edition,
 .eyebrow,
 .dayline,
@@ -1254,6 +1242,19 @@ h2 {
   }
 }
 @media (max-height: 512px) and (max-width: 430px) {
+  .community .view-actions {
+    gap: 4px;
+  }
+  .community .eyebrow {
+    letter-spacing: 0.5px;
+  }
+  .community h2 {
+    font-size: 21px;
+  }
+  .ranking-table th,
+  .ranking-table td {
+    padding-block: 2px;
+  }
   .result-topline {
     gap: 6px;
   }

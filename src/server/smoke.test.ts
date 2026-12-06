@@ -466,12 +466,21 @@ await test(
       previousHeatmap
     );
     const goHome = () => {
-      const home = document.querySelector<HTMLAnchorElement>(
-        'a[aria-label="Back to home"]'
+      const home = button('← Home');
+      assert.ok(home.closest('.view-actions'));
+      assert.doesNotMatch(
+        document.querySelector('.masthead')!.textContent!,
+        /← Home/
       );
-      assert.match(home?.textContent ?? '', /Back to home/);
-      home!.click();
+      home.click();
     };
+    assert.deepEqual(
+      Array.from(
+        document.querySelectorAll('.community .view-actions button'),
+        (item) => item.textContent
+      ),
+      ['← Home', 'Rankings', 'Refresh ↻']
+    );
     goHome();
     await until(() => !!button('Replay today (practice)'));
     assert.match(
@@ -490,6 +499,10 @@ await test(
       [todayRequests, startRequests, lockRequests, statsRequests],
       previousRequests
     );
+    button('Rankings').click();
+    await until(() => !!document.querySelector('#leaderboard-title'));
+    button('Back to result').click();
+    await until(() => !!document.querySelector('#result-title'));
     button('Rankings').click();
     await until(() => !!document.querySelector('#leaderboard-title'));
     goHome();
