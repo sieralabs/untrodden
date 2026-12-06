@@ -7,9 +7,10 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { samplePuzzle } from '../shared/puzzle.ts';
+import { createApp } from './app.ts';
 
 await test(
-  'built server starts and serves the API stubs',
+  'built server starts and serves the API stubs without Reddit context',
   { timeout: 10_000 },
   async (context) => {
     const entry = new URL('../../dist/server/index.cjs', import.meta.url);
@@ -52,7 +53,6 @@ await test(
     for (const [path, method, expected] of responses) {
       const response = await fetch(`${base}${path}`, {
         method,
-        headers: { 'devvit-subreddit': 't5_smoketest' },
         signal: AbortSignal.timeout(3_000),
       });
       assert.equal(response.status, 200, path);
@@ -64,6 +64,19 @@ await test(
     }
   }
 );
+
+await test('route exceptions return 500 without breaking later requests', async (context) => {
+  const app = createApp();
+  context.mock.method(console, 'error', () => {});
+  app.get('/api/test-error', async () => {
+    throw new Error('unexpected route failure');
+  });
+
+  const response = await app.request('/api/test-error');
+  assert.equal(response.status, 500);
+  assert.equal(await response.text(), 'Internal Server Error');
+  assert.equal((await app.request('/api/today')).status, 200);
+});
 
 await test(
   'built client renders Start, Play, and Result',

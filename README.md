@@ -21,6 +21,8 @@ npm test
 
 Run the build before the smoke test, which starts the compiled server and exercises the three screens from the compiled client. The built server is at `dist/server/index.cjs`; the client is at `dist/client/index.html`.
 
+The server stubs do not require Reddit request metadata. Routes that later use Reddit, Redis, or the Devvit request context will need the Devvit server adapter.
+
 Reddit login and private playtesting (`npm run dev`) are left to the project owner. Do not publish this skeleton. The original icon and splash in `assets/` are placeholders.
 
 Project code is MIT-licensed; the upstream React template notice is retained in [LICENSE.template](LICENSE.template).
