@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/7e108454-e19e-4f8f-9902-5b450f94e0de
 <p>A daily 5×5 path-sum puzzle that lives inside Reddit posts. One target, many valid trails — the rarer your trail, the higher your score.</p>
 
 <p>
-  <a href="https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/"><img src="https://img.shields.io/badge/Play_Live-r%2Funtrodden__puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Play Live on Reddit" /></a>
+  <a href="https://www.reddit.com/r/untrodden_puzzle/"><img src="https://img.shields.io/badge/Play_Live-r%2Funtrodden__puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Play Live on Reddit" /></a>
   <a href="https://youtu.be/zx5oWTGJU9I"><img src="https://img.shields.io/badge/Demo-37s_Walkthrough-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo Video" /></a>
   <a href="https://developers.reddit.com/apps/untrodden-puzzle"><img src="https://img.shields.io/badge/Devvit_App-untrodden--puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Devvit App" /></a>
 </p>
@@ -50,17 +50,15 @@ Most daily puzzles have one answer. UNTRODDEN has many — and that changes the 
 
 - **Rarity scoring, not just solving.** A correct trail is the entry ticket, not the finish line. Your score depends on how few other players took the same path, so the interesting decision is *which* trail to take, not just *whether* you can solve it. First solver of a trail scores 100.
 - **Discoverer credit.** The first player to lock a trail is named on it for the day. It turns a solo puzzle into a race to find the path nobody else thought of.
-- **A community heatmap, not a leaderboard alone.** After you lock, you see the paths everyone took — "The paths we take" — a shared picture of the day's thinking, not just a rank list.
-- **A real daily loop.** One trail per player per day, a streak that counts consecutive UTC days, an archive of past trails to practice, and a rarity-first leaderboard where the fastest time breaks ties. There is a reason to come back tomorrow.
-- **Practice without penalty.** Past daily trails can be replayed in practice mode. Practice never touches your streak or rank, so learning the game costs nothing.
+- **A community heatmap.** After you lock, the heatmap shades each square by how many solvers crossed it, marks your own trail, and reports how many distinct paths were discovered — "The paths we take" as a shared picture of the day's thinking.
+- **A real daily loop.** One trail per player per day, and a streak that counts consecutive UTC days solved. There is a reason to come back tomorrow.
 
 | Capability | Typical daily puzzle (Wordle-style) | UNTRODDEN |
 | :--- | :--- | :--- |
 | **Valid solutions** | One answer per day | Many valid trails per day |
 | **What scores** | Solved or not | **Rarity** — how few others took your trail |
 | **Social layer** | Share a grid of squares | **Discoverer credit + community heatmap** |
-| **Replay value** | None after solving | **Practice archive** of every past day |
-| **Retention** | Streak only | **Streak + archive + rarity-first leaderboard** |
+| **Retention** | Streak only | **Streak + daily race for the rarest path** |
 | **Where it lives** | A separate site or app | **Inside the Reddit post itself (Devvit)** |
 
 ---
@@ -83,8 +81,6 @@ Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an ear
 - **One lock per player per day.** The server enforces it — the client cannot lock twice.
 - **Streaks count consecutive UTC days solved.** Miss a day and the streak resets to 1.
 - **A new post every day, automatically.** The app's scheduler posts the day's trail to the subreddit at 00:00 UTC (07:00 WIB). Moderators can also post it on demand from the subreddit menu ("Post today's trail").
-- **Archive.** Every past day's trail is listed and playable in practice mode.
-- **Leaderboard.** Ranked by rarity first, fastest time breaks ties. Untimed runs are excluded.
 
 ---
 
@@ -92,8 +88,9 @@ Keyboard support: Tab to move focus, Enter/Space to select a cell. Select an ear
 
 | Surface | URL | Purpose |
 | :--- | :--- | :--- |
-| **Play live** | [r/untrodden_puzzle — Daily Trail for 2026-12-06](https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/) | The demo post judges play in (public subreddit, under 200 members) |
-| **Demo video** | [youtu.be/zx5oWTGJU9I](https://youtu.be/zx5oWTGJU9I) | 37-second walkthrough: practice drag, summit, rarity 100/100, heatmap, archive, leaderboard |
+| **Play live** | [r/untrodden_puzzle](https://www.reddit.com/r/untrodden_puzzle/) | The public community — the current daily post is pinned there |
+| **Demo video** | [youtu.be/zx5oWTGJU9I](https://youtu.be/zx5oWTGJU9I) | 37-second walkthrough: drag to the summit, rarity 100/100, heatmap |
+| **Demo post (6 Dec 2026)** | [r/untrodden_puzzle — Daily Trail for 2026-12-06](https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/) | The submission demo post, featured in the video (dated — older posts show a closed-day notice) |
 | **Devvit app** | [developers.reddit.com/apps/untrodden-puzzle](https://developers.reddit.com/apps/untrodden-puzzle) | The app listing (private — upload + playtest only, not published) |
 | **Subreddit** | [r/untrodden_puzzle](https://www.reddit.com/r/untrodden_puzzle/) | The public demo community |
 
