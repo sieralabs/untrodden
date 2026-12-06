@@ -124,7 +124,8 @@ function postFixture(mSetReply?: unknown[]) {
   const comment = { id: guideId, distinguish, delete: deleteComment } as const;
   const client = {
     submitCustomPost: mock.fn(
-      async () => ({ id: postId, delete: deletePost }) as const
+      async (): Promise<{ id: `t3_${string}`; delete: typeof deletePost }> =>
+        ({ id: postId, delete: deletePost })
     ),
     submitComment: mock.fn(
       async (
@@ -418,6 +419,28 @@ await test('a delayed delete event cannot erase a replacement trail', async () =
     'replacement score'
   );
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), [userId]);
+});
+
+await test('the moderator menu replaces a post when its deletion cleanup was interrupted', async () => {
+  const { store, client, post } = postFixture();
+  await post();
+  const replacement = 't3_replacement';
+  client.submitCustomPost.mock.mockImplementation(async () => ({
+    id: replacement,
+    delete: mock.fn(async () => {}),
+  }));
+  await store.set(redisKeys.postDeleted(postId), '1');
+  await store.mSet({ [redisKeys.run(date, userId)]: '{"started":1}' });
+  await store.hSet(redisKeys.runParticipants(date), { [userId]: '1' });
+
+  const response = await postJson(createMenu(post), '/post-today');
+  assert.deepEqual(await response.json(), {
+    showToast: 'Daily trail posted.',
+    navigateTo: 'https://www.reddit.com/comments/replacement',
+  });
+  assert.equal(await store.get(redisKeys.post(date)), replacement);
+  assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
+  assert.equal(await store.get(redisKeys.run(date, userId)), undefined);
 });
 
 await test('comment deletion cleans the matching share or guide, not scores or unrelated comments', async () => {
