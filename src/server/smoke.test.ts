@@ -149,6 +149,7 @@ await test(
     let lockRequests = 0;
     let startRequests = 0;
     let failStart = true;
+    let savedHint = false;
     let statsRequests = 0;
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
@@ -187,7 +188,7 @@ await test(
           }
           return Response.json({
             elapsedMs: init?.method === 'POST' ? 0 : null,
-            hinted: false,
+            hinted: init?.method === 'POST' && savedHint,
             result: null,
           });
         }
@@ -392,6 +393,7 @@ await test(
     );
     assert.equal(lockRequests, 0);
     failStart = false;
+    savedHint = true;
     const failedStartRequests = startRequests;
     button('Reset trail').click();
     await until(() => !document.querySelector('[aria-pressed="true"]'));
@@ -400,6 +402,8 @@ await test(
       new dom.window.PointerEvent('pointerdown', pointer)
     );
     await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    await until(() => button('Hint used')?.disabled === true);
+    savedHint = false;
     boardOffset = 44;
     const shifted = { ...pointer, clientX: 64, clientY: 64 };
     board.dispatchEvent(new dom.window.PointerEvent('pointermove', shifted));

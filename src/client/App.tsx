@@ -229,6 +229,8 @@ export function App() {
           return getRun(puzzle.date);
         })
         .then((run): TimerStart => {
+          if (run.hinted && startRequest.current === request)
+            setHintUsed(true);
           if (run.elapsedMs === null) return 'failed';
           if (startRequest.current === request)
             setStartedAt(Date.now() - run.elapsedMs);
