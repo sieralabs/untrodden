@@ -23,10 +23,18 @@ const userId = 't2_player';
 function memoryStore() {
   const values = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
+  const versions = new Map<string, number>();
+  const changed = (key: string) =>
+    versions.set(key, (versions.get(key) ?? 0) + 1);
+  const mSet = async (entries: Record<string, string>) => {
+    for (const [key, value] of Object.entries(entries)) {
+      values.set(key, value);
+      changed(key);
+    }
+  };
   const del = async (...keys: string[]) => {
     for (const key of keys) {
-      values.delete(key);
-      hashes.delete(key);
+      if (values.delete(key) || hashes.delete(key)) changed(key);
     }
   };
   return {
@@ -36,22 +44,35 @@ function memoryStore() {
     async set(key: string, value: string, options?: { nx?: boolean }) {
       if (options?.nx && values.has(key)) return '';
       values.set(key, value);
+      changed(key);
       return 'OK';
     },
-    async mSet(entries: Record<string, string>) {
-      for (const [key, value] of Object.entries(entries))
-        values.set(key, value);
-    },
+    mSet,
     del,
-    async watch() {
-      let key: string;
+    async watch(...keys: string[]) {
+      const snapshot = keys.map((key) => versions.get(key));
+      let toDelete: string[] = [];
+      let toSet: Record<string, string> | undefined;
       return {
         async multi() {},
-        async del(watchedKey: string) {
-          key = watchedKey;
+        async del(...keys: string[]) {
+          toDelete = keys;
+        },
+        async mSet(entries: Record<string, string>) {
+          toSet = entries;
         },
         async exec() {
-          await del(key);
+          if (
+            keys.some((key, index) => versions.get(key) !== snapshot[index])
+          ) {
+            return [];
+          }
+          if (toSet) {
+            await mSet(toSet);
+            return ['OK'];
+          }
+          await del(...toDelete);
+          return [toDelete.length];
         },
         async unwatch() {},
       };
@@ -64,6 +85,7 @@ function memoryStore() {
       for (const [field, value] of Object.entries(fields))
         hash.set(field, value);
       hashes.set(key, hash);
+      changed(key);
       return count;
     },
     async hKeys(key: string) {
@@ -208,6 +230,38 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
   assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
   const duplicate = await postJson(triggers, '/on-post-delete', { postId });
   assert.deepEqual(await duplicate.json(), { status: 'ignored' });
+});
+
+await test('a delayed delete event cannot erase a replacement trail', async () => {
+  const { store, post } = postFixture();
+  await post();
+  const readParticipants = store.hKeys;
+  const replacement = 't3_replacement';
+  const triggers = createTriggers(store);
+  const remove = () => postJson(triggers, '/on-post-delete', { postId });
+
+  store.hKeys = async (key) => {
+    store.hKeys = readParticipants;
+    const previous = await readParticipants(key);
+    assert.equal((await remove()).status, 200);
+    await store.mSet({
+      [redisKeys.post(date)]: replacement,
+      [redisKeys.postDate(replacement)]: date,
+      [redisKeys.puzzle(date)]: 'replacement puzzle',
+      [redisKeys.user(date, userId)]: 'replacement score',
+    });
+    await store.hSet(redisKeys.participants(date), { [userId]: '1' });
+    return previous;
+  };
+
+  assert.equal((await remove()).status, 200);
+  assert.equal(await store.get(redisKeys.post(date)), replacement);
+  assert.equal(await store.get(redisKeys.puzzle(date)), 'replacement puzzle');
+  assert.equal(
+    await store.get(redisKeys.user(date, userId)),
+    'replacement score'
+  );
+  assert.deepEqual(await store.hKeys(redisKeys.participants(date)), [userId]);
 });
 
 await test('comment deletion cleans the matching share or guide, not scores or unrelated comments', async () => {

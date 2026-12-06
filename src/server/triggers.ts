@@ -17,7 +17,14 @@ function field(body: unknown, key: string) {
 }
 
 export function createTriggers(
-  store: Pick<typeof redis, 'get' | 'del' | 'hKeys' | 'hDel'> = redis
+  store: Pick<typeof redis, 'get' | 'del' | 'hKeys' | 'hDel'> & {
+    watch(...keys: string[]): Promise<{
+      multi(): Promise<void>;
+      del(...keys: string[]): Promise<unknown>;
+      exec(): Promise<unknown[]>;
+      unwatch(): Promise<unknown>;
+    }>;
+  } = redis
 ) {
   const triggers = new Hono();
 
@@ -36,23 +43,33 @@ export function createTriggers(
       redisKeys.guide(postId),
       redisKeys.shares(postId),
     ];
-    if ((await store.get(redisKeys.post(date))) !== postId) {
-      await store.del(...postKeys);
-      return context.json({ status: 'cleaned' });
-    }
+    const dayPost = redisKeys.post(date);
+    const participantsKey = redisKeys.participants(date);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const transaction = await store.watch(dayPost, participantsKey);
+      if ((await store.get(dayPost)) !== postId) {
+        await transaction.unwatch();
+        await store.del(...postKeys);
+        return context.json({ status: 'cleaned' });
+      }
 
-    const participants = await store.hKeys(redisKeys.participants(date));
-    await store.del(
-      ...postKeys,
-      redisKeys.post(date),
-      redisKeys.puzzle(date),
-      redisKeys.paths(date),
-      redisKeys.first(date),
-      redisKeys.cells(date),
-      redisKeys.participants(date),
-      ...participants.map((userId) => redisKeys.user(date, userId))
-    );
-    return context.json({ status: 'cleaned' });
+      const participants = await store.hKeys(participantsKey);
+      await transaction.multi();
+      await transaction.del(
+        ...postKeys,
+        dayPost,
+        redisKeys.puzzle(date),
+        redisKeys.paths(date),
+        redisKeys.first(date),
+        redisKeys.cells(date),
+        participantsKey,
+        ...participants.map((userId) => redisKeys.user(date, userId))
+      );
+      if ((await transaction.exec()).length > 0) {
+        return context.json({ status: 'cleaned' });
+      }
+    }
+    return context.json({ status: 'busy' }, 503);
   });
 
   triggers.post('/on-comment-delete', async (context) => {
