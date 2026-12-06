@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "untrodden",
+  "name": "untrodden-puzzle",
   "post": {
     "dir": "dist/client",
     "entrypoints": {

@@ -25,6 +25,6 @@ Run the build before the smoke test, which starts the compiled server and exerci
 
 The server uses Reddit request metadata and Redis in production. Local route tests use in-memory storage and identities.
 
-Reddit login and private playtesting (`npm run dev`) are left to the project owner. Do not publish this skeleton. The original icon and splash in `assets/` are placeholders.
+The Reddit app is registered as [`untrodden-puzzle`](https://developers.reddit.com/apps/untrodden-puzzle). Reddit login and private playtesting (`npm run dev -- r/untrodden_dev`) are left to the project owner. Do not publish this skeleton. The original icon and splash in `assets/` are placeholders.
 
 Project code is MIT-licensed; the upstream React template notice is retained in [LICENSE.template](LICENSE.template).

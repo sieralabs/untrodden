@@ -1,14 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { context } from '@devvit/web/client';
-import { validatePath } from '../shared/puzzle.ts';
+import { pathKey, validatePath } from '../shared/puzzle.ts';
+import { trailRules } from '../shared/rules.ts';
+import { formatDuration } from '../shared/time.ts';
 import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
-import { ApiError, getStats, getToday, lockTrail } from './api.ts';
+import {
+  ApiError,
+  getHint,
+  getPractice,
+  getRun,
+  getStats,
+  getToday,
+  lockTrail,
+  startRun,
+} from './api.ts';
 import { Grid } from './Grid.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { Heatmap } from './Heatmap.tsx';
 import { TrailArt } from './TrailArt.tsx';
+import { TrailThumbnail } from './TrailThumbnail.tsx';
+import { Archive, Rankings, TrailClock } from './TrailViews.tsx';
 
-type Screen = 'start' | 'play' | 'result';
+type Screen =
+  'start' | 'play' | 'result' | 'archive' | 'leaderboard' | 'practice-result';
+type PracticeReturn = 'start' | 'result' | 'archive';
 
 export function App() {
   const postDate =
@@ -25,8 +40,21 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [locking, setLocking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [practice, setPractice] = useState<Puzzle | null>(null);
+  const [practiceReturn, setPracticeReturn] =
+    useState<PracticeReturn>('archive');
+  const [practiceTime, setPracticeTime] = useState(0);
+  const [practiceStart, setPracticeStart] = useState<number | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [hintUsed, setHintUsed] = useState(false);
+  const [hint, setHint] = useState<Cell | null>(null);
+  const [hintError, setHintError] = useState('');
+  const [hinting, setHinting] = useState(false);
+  const [rankReturn, setRankReturn] = useState<'start' | 'result'>('start');
+  const startRequest = useRef<Promise<void> | null>(null);
   const submitting = useRef(false);
   const statsRequest = useRef(0);
+  const archiveRequest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   async function loadToday() {
@@ -69,6 +97,27 @@ export function App() {
     heading.current?.focus();
   }, [screen]);
 
+  const dailyDate = puzzle?.date;
+  useEffect(() => {
+    if (!dailyDate || (postDate && postDate !== dailyDate)) return;
+    let active = true;
+    void getRun(dailyDate)
+      .then((run) => {
+        if (!active) return;
+        if (run.elapsedMs !== null)
+          setStartedAt((previous) => previous ?? Date.now() - run.elapsedMs!);
+        if (run.hinted) setHintUsed(true);
+        if (run.result) {
+          setResult(run.result);
+          void refreshStats(dailyDate);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [dailyDate, postDate]);
+
   async function refreshStats(date: string) {
     const request = ++statsRequest.current;
     setRefreshing(true);
@@ -90,11 +139,18 @@ export function App() {
   }
 
   async function lock() {
-    if (!puzzle || !validatePath(puzzle, path) || submitting.current) return;
+    if (!board || !validatePath(board, path) || submitting.current) return;
+    if (practice) {
+      setPracticeTime(practiceStart === null ? 0 : Date.now() - practiceStart);
+      setScreen('practice-result');
+      return;
+    }
+    if (!puzzle || hinting) return;
     submitting.current = true;
     setLocking(true);
     setError('');
     try {
+      await startRequest.current;
       const locked = await lockTrail(puzzle.date, path);
       if (
         locked.date !== puzzle.date ||
@@ -122,7 +178,80 @@ export function App() {
     }
   }
 
-  const valid = puzzle ? validatePath(puzzle, path) : false;
+  const board = practice ?? puzzle;
+  const valid = board ? validatePath(board, path) : false;
+
+  function changePath(next: readonly Cell[]) {
+    setPath(next);
+    setHint(null);
+    setHintError('');
+    if (!next.length) return;
+    if (practice) {
+      setPracticeStart((time) => time ?? Date.now());
+    } else if (puzzle && startedAt === null && !startRequest.current) {
+      setStartedAt(Date.now());
+      startRequest.current = startRun(puzzle.date)
+        .then((run) => {
+          if (run.elapsedMs !== null) setStartedAt(Date.now() - run.elapsedMs);
+          if (run.hinted) setHintUsed(true);
+        })
+        .catch(() => {});
+    }
+  }
+
+  async function requestHint() {
+    if (!puzzle || practice || hintUsed || hinting || valid) return;
+    setHinting(true);
+    setHintError('');
+    try {
+      setHint(await getHint(puzzle.date, path));
+      setHintUsed(true);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        setHintUsed(true);
+      }
+      setHintError(
+        cause instanceof Error ? cause.message : 'Could not load a hint.'
+      );
+    } finally {
+      setHinting(false);
+    }
+  }
+
+  function beginPractice(selected: Puzzle, from: PracticeReturn) {
+    setPractice(selected);
+    setPracticeReturn(from);
+    setPracticeStart(null);
+    setPath([]);
+    setHint(null);
+    setHintError('');
+    setError('');
+    setScreen('play');
+  }
+
+  function leavePractice() {
+    setPractice(null);
+    setPath([]);
+    setScreen(practiceReturn);
+  }
+
+  async function openArchivedPractice(date: string) {
+    const request = ++archiveRequest.current;
+    const selected = await getPractice(date);
+    if (request === archiveRequest.current) beginPractice(selected, 'archive');
+  }
+
+  const practiceBackLabel =
+    practiceReturn === 'archive'
+      ? 'Back to archive'
+      : practiceReturn === 'result'
+        ? 'Back to result'
+        : 'Back to daily trail';
+
+  function openRankings(from: 'start' | 'result') {
+    setRankReturn(from);
+    setScreen('leaderboard');
+  }
 
   async function beginTrail(forceReload = false) {
     if (forceReload || puzzle?.date !== new Date().toISOString().slice(0, 10)) {
@@ -139,6 +268,11 @@ export function App() {
         setStatsError('');
         setPuzzle(daily);
         setPath([]);
+        setStartedAt(null);
+        startRequest.current = null;
+        setHintUsed(false);
+        setHint(null);
+        setHintError('');
         setResult(null);
         setStats(null);
         setScreen('play');
@@ -155,6 +289,17 @@ export function App() {
     setScreen(result ? 'result' : 'play');
   }
 
+  function goHome() {
+    if (locking || hinting) return;
+    archiveRequest.current++;
+    setError('');
+    if (practice) {
+      setPractice(null);
+      setPath([]);
+    }
+    setScreen('start');
+  }
+
   return (
     <main className={`trail screen-${screen}`}>
       <header className="masthead">
@@ -163,10 +308,7 @@ export function App() {
           href="#"
           onClick={(event) => {
             event.preventDefault();
-            if (!locking) {
-              setError('');
-              setScreen('start');
-            }
+            goHome();
           }}
           aria-label="UNTRODDEN home"
         >
@@ -184,11 +326,12 @@ export function App() {
       </header>
       <div className="dayline">
         <span>
-          <span className="status-dot" /> DAILY EXPEDITION
+          <span className="status-dot" />{' '}
+          {practice ? 'PRACTICE TRAIL' : 'DAILY EXPEDITION'}
         </span>
         {puzzle && (
-          <time dateTime={postDate ?? puzzle.date}>
-            {postDate ?? puzzle.date} · UTC
+          <time dateTime={practice?.date ?? postDate ?? puzzle.date}>
+            {practice?.date ?? postDate ?? puzzle.date} · UTC
           </time>
         )}
       </div>
@@ -205,7 +348,73 @@ export function App() {
             Try again <span aria-hidden="true">↗</span>
           </button>
         </section>
-      ) : postDate && postDate !== puzzle.date ? (
+      ) : screen === 'archive' ? (
+        <Archive
+          today={puzzle.date}
+          onHome={goHome}
+          onSelect={openArchivedPractice}
+        />
+      ) : screen === 'leaderboard' ? (
+        <Rankings
+          date={result?.date ?? puzzle.date}
+          onHome={goHome}
+          onResult={
+            rankReturn === 'result' ? () => setScreen('result') : undefined
+          }
+        />
+      ) : screen === 'practice-result' && practice ? (
+        <section className="secondary-view practice-result">
+          <p className="eyebrow">Practice complete</p>
+          <h1 ref={heading} tabIndex={-1}>
+            Summit reached!
+          </h1>
+          <div className="practice-recap">
+            <dl className="result-details">
+              <div>
+                <dt>Sum / target</dt>
+                <dd>
+                  {path.reduce(
+                    (sum, { row, col }) => sum + practice.grid[row]![col]!,
+                    0
+                  )}
+                  {' / '}
+                  {practice.target}
+                </dd>
+              </div>
+              <div>
+                <dt>Time</dt>
+                <dd>{formatDuration(practiceTime)}</dd>
+              </div>
+              <div>
+                <dt>Hint</dt>
+                <dd>Not used</dd>
+              </div>
+            </dl>
+            <TrailThumbnail
+              puzzle={practice}
+              pathKey={pathKey(path)}
+              label="Your practice path from start to summit"
+            />
+          </div>
+          <p>Practice trails don’t count toward your streak or rank.</p>
+          <button
+            className="action"
+            onClick={() => beginPractice(practice, practiceReturn)}
+          >
+            Practice again
+          </button>
+          <div className="view-actions">
+            <button className="text-button" onClick={goHome}>
+              ← Home
+            </button>
+            {practiceReturn !== 'start' && (
+              <button className="text-button" onClick={leavePractice}>
+                {practiceBackLabel}
+              </button>
+            )}
+          </div>
+        </section>
+      ) : !practice && postDate && postDate !== puzzle.date ? (
         <section className="loading-state" aria-labelledby="closed-title">
           <p className="eyebrow">Daily trail closed</p>
           <h1 id="closed-title" ref={heading} tabIndex={-1}>
@@ -215,6 +424,9 @@ export function App() {
             Each post holds one UTC day’s trail. Open today’s UNTRODDEN post to
             play the current puzzle.
           </p>
+          <button className="text-button" onClick={() => setScreen('archive')}>
+            Trail archive
+          </button>
         </section>
       ) : screen === 'start' ? (
         <section className="start-content">
@@ -226,12 +438,44 @@ export function App() {
               nobody else took<span className="rust">.</span>
             </h1>
             <p className="lede">
-              One grid. A thousand possibilities.
-              <br />
-              The less traveled your trail, the more it’s worth.
+              {result ? (
+                <>
+                  Today’s trail is done — score {Math.round(result.rarityScore)}
+                  /100. <TrailClock start={null} date={result.date} />
+                </>
+              ) : (
+                <>Go from START to SUMMIT and add up to {puzzle.target}.</>
+              )}
             </p>
           </div>
-          <TrailArt />
+          <div className="start-actions">
+            <button className="action" onClick={() => void beginTrail()}>
+              {result ? 'See result' : 'Play'}
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button
+              className="text-button"
+              onClick={() => setScreen('archive')}
+            >
+              Archive
+            </button>
+            <button
+              className="text-button"
+              onClick={() => openRankings('start')}
+            >
+              Rankings
+            </button>
+          </div>
+          {result ? (
+            <button
+              className="text-button"
+              onClick={() => beginPractice(puzzle, 'start')}
+            >
+              Practice today
+            </button>
+          ) : (
+            <TrailArt />
+          )}
           <div className="expedition-ticket">
             <div>
               <span className="eyebrow">Today’s target</span>
@@ -243,40 +487,26 @@ export function App() {
               Your own way to the summit.
             </div>
           </div>
-          <button className="action" onClick={() => void beginTrail()}>
-            {result ? 'Open daily trail' : 'Start trail'}
-            <span aria-hidden="true">↗</span>
-          </button>
+          <section className="how-to" aria-labelledby="how-to-title">
+            <h2 className="eyebrow" id="how-to-title">
+              How to play
+            </h2>
+            <ol className="field-notes">
+              {trailRules.map((rule, index) => (
+                <li key={rule}>
+                  <b aria-hidden="true">0{index + 1}</b>
+                  <span>{rule}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
           {error && (
             <p className="error" role="alert">
               {error}
             </p>
           )}
-          <ol className="field-notes">
-            <li>
-              <b>01</b>
-              <span>
-                Connect start to summit.
-                <small>Move up, down, left or right.</small>
-              </span>
-            </li>
-            <li>
-              <b>02</b>
-              <span>
-                Make the target exactly.
-                <small>No diagonals. No repeat cells.</small>
-              </span>
-            </li>
-            <li>
-              <b>03</b>
-              <span>
-                Take the uncommon route.
-                <small>Rarer trails earn a higher score.</small>
-              </span>
-            </li>
-          </ol>
         </section>
-      ) : screen === 'play' ? (
+      ) : screen === 'play' && board ? (
         <section className="play-content">
           <div className="section-heading">
             <div>
@@ -285,19 +515,38 @@ export function App() {
                 Plot your trail<span className="rust">.</span>
               </h1>
             </div>
-            <span className="map-label">
-              5 × 5<br />
-              FIELD MAP
-            </span>
+            {practice ? (
+              <button className="text-button" onClick={leavePractice}>
+                {practiceBackLabel}
+              </button>
+            ) : (
+              <span className="map-label">
+                5 × 5<br />
+                FIELD MAP
+              </span>
+            )}
           </div>
-          <p className="play-hint">
-            Start at the trailhead. Reach the summit. Match the target.
-          </p>
           <Grid
-            puzzle={puzzle}
+            puzzle={board}
             path={path}
-            onChange={setPath}
-            disabled={locking}
+            onChange={changePath}
+            disabled={locking || hinting}
+            toolbar={
+              <>
+                <TrailClock start={practice ? practiceStart : startedAt} />
+                {!practice && (
+                  <button
+                    className="text-button"
+                    disabled={locking || hinting || hintUsed || valid}
+                    onClick={() => void requestHint()}
+                  >
+                    {hinting ? 'Checking…' : hintUsed ? 'Hint used' : 'Hint'}
+                  </button>
+                )}
+              </>
+            }
+            hint={hint}
+            hintError={hintError}
           />
           {error && (
             <p className="error" role="alert">
@@ -306,10 +555,14 @@ export function App() {
           )}
           <button
             className="action"
-            disabled={!valid || locking}
+            disabled={!valid || locking || hinting}
             onClick={() => void lock()}
           >
-            {locking ? 'Locking your trail…' : 'Lock trail'}
+            {practice
+              ? 'Finish practice'
+              : locking
+                ? 'Locking your trail…'
+                : 'Lock trail'}
             <span aria-hidden="true">↗</span>
           </button>
           <p className="footnote">
@@ -321,20 +574,38 @@ export function App() {
           <h1 className="sr-only" ref={heading} tabIndex={-1}>
             Your trail result
           </h1>
-          <ResultCard result={result} puzzle={puzzle} />
+          <ResultCard
+            result={result}
+            puzzle={puzzle}
+            postId={context?.postId}
+            onPractice={() => beginPractice(puzzle, 'result')}
+          />
           <section className="community" aria-labelledby="community-title">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">Many minds. One mountain.</p>
+                <p className="eyebrow">
+                  <TrailClock start={null} date={result.date} />
+                </p>
                 <h2 id="community-title">The paths we take</h2>
               </div>
-              <button
-                className="text-button"
-                disabled={refreshing}
-                onClick={() => void refreshStats(result.date)}
-              >
-                {refreshing ? 'Refreshing…' : 'Refresh ↻'}
-              </button>
+              <div className="view-actions">
+                <button className="text-button" onClick={goHome}>
+                  ← Home
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => openRankings('result')}
+                >
+                  Rankings
+                </button>
+                <button
+                  className="text-button"
+                  disabled={refreshing}
+                  onClick={() => void refreshStats(result.date)}
+                >
+                  {refreshing ? 'Refreshing…' : 'Refresh ↻'}
+                </button>
+              </div>
             </div>
             {stats ? (
               <Heatmap stats={stats} puzzle={puzzle} pathKey={result.pathKey} />

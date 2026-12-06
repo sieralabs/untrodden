@@ -37,6 +37,9 @@ async function fixture(updateFlair?: ApiDependencies['updateFlair']) {
     await redis.set(redisKeys.puzzle(day), JSON.stringify(board), { nx: true });
     return board;
   }
+  const advance = (ms: number) => {
+    now = new Date(now.getTime() + ms);
+  };
   const board = await useDay(date);
   const app = (player?: typeof alice) =>
     createApp({
@@ -72,8 +75,114 @@ async function fixture(updateFlair?: ApiDependencies['updateFlair']) {
     assert.equal(response.status, 200);
     return response.json() as Promise<DayStats>;
   }
-  return { app, board, redis, result, stats, store, submit, useDay };
+  return { app, board, redis, result, stats, store, submit, useDay, advance };
 }
+
+await test('timed ranks use server time and break rarity ties by elapsed time', async () => {
+  const { app, advance, submit, result } = await fixture();
+  const run = `/api/run?date=${date}`;
+  const start = (player: typeof alice) =>
+    app(player).request(run, { method: 'POST' });
+  assert.equal((await app().request(run, { method: 'POST' })).status, 401);
+  assert.equal((await start(alice)).status, 200);
+  advance(6000);
+  assert.equal((await (await start(alice)).json()).elapsedMs, 6000);
+  assert.equal((await result(submit(alice))).elapsedMs, 6000);
+  assert.equal((await start(bob)).status, 200);
+  advance(2000);
+  assert.equal((await result(submit(bob, alternate))).elapsedMs, 2000);
+  advance(1000);
+  assert.equal((await result(submit(bob, alternate))).elapsedMs, 2000);
+  assert.deepEqual(
+    await (await app(alice).request('/api/leaderboard')).json(),
+    {
+      entries: [
+        { rank: 1, username: 'bob', rarityScore: 100, elapsedMs: 2000 },
+        { rank: 2, username: 'alice', rarityScore: 100, elapsedMs: 6000 },
+      ],
+      ownRank: 2,
+    }
+  );
+});
+
+await test('hints continue the trail, cannot be spent twice, and exclude the daily receipt from ranking', async () => {
+  const { app, submit, advance, result } = await fixture();
+  const hint = (path: readonly Cell[]) =>
+    app(alice).request('/api/hint', {
+      method: 'POST',
+      body: JSON.stringify({ date, path }),
+    });
+  const run = `/api/run?date=${date}`;
+  assert.equal((await app(alice).request(run, { method: 'POST' })).status, 200);
+  assert.equal((await hint([trail[0]!, trail[2]!])).status, 422);
+  const responses = await Promise.all([
+    hint(trail.slice(0, 8)),
+    hint(trail.slice(0, 8)),
+  ]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort(),
+    [200, 409]
+  );
+  assert.deepEqual(
+    await responses.find(({ status }) => status === 200)!.json(),
+    trail.at(-1)
+  );
+  advance(3000);
+  const receipt = await result(submit(alice));
+  assert.equal(receipt.elapsedMs, 3000);
+  assert.equal(receipt.hinted, true);
+  assert.deepEqual(await (await app(alice).request(run)).json(), {
+    elapsedMs: 3000,
+    hinted: true,
+    result: receipt,
+  });
+  assert.deepEqual(
+    await (await app(alice).request('/api/leaderboard')).json(),
+    {
+      entries: [],
+      ownRank: null,
+    }
+  );
+});
+
+await test('the leaderboard limits entries to ten and returns the player rank separately', async () => {
+  const { app, submit, advance, result } = await fixture();
+  for (let i = 1; i <= 11; i++) {
+    const player = { id: `t2_rank${i}`, username: `player${i}` };
+    await app(player).request(`/api/run?date=${date}`, { method: 'POST' });
+    advance(i * 1000);
+    await result(submit(player, i === 1 ? trail : alternate));
+  }
+  const board = await (
+    await app({ id: 't2_rank11', username: 'player11' }).request(
+      '/api/leaderboard'
+    )
+  ).json();
+  assert.equal(board.entries.length, 10);
+  assert.equal(board.entries[0].username, 'player1');
+  assert.equal(board.ownRank, 11);
+});
+
+await test('archive only returns past UTC boards and never creates daily progress', async () => {
+  const { app, store, redis } = await fixture();
+  const dates: string[] = await (await app().request('/api/archive')).json();
+  assert.equal(dates.length, 7);
+  assert.equal(dates[0], '2026-12-05');
+  assert.ok(dates.every((day) => day < date));
+  assert.deepEqual(
+    await (await app().request(`/api/archive/${dates[0]}`)).json(),
+    generate(dates[0]!)
+  );
+  assert.equal(
+    (await app().request('/api/archive?before=2026-12-07')).status,
+    400
+  );
+  for (const day of [date, '2026-12-07', '2026-02-30']) {
+    assert.equal((await app().request(`/api/archive/${day}`)).status, 404);
+  }
+  assert.equal(await store.savedLock(dates[0]!, alice.id), undefined);
+  assert.equal(await redis.get(redisKeys.puzzle(dates[0]!)), undefined);
+});
 
 await test('today generates and persists the UTC puzzle and serves the saved board', async () => {
   const { app, board, redis } = await fixture();
@@ -157,6 +266,19 @@ await test('stats do not reveal winning trails to viewers who have not locked th
     400
   );
   assert.deepEqual((await stats(date)).pathCounts, { [pathKey(trail)]: 1 });
+});
+
+await test('a committed lock succeeds when Redis omits the MSET acknowledgement', async () => {
+  const { redis, result, stats, store, submit } = await fixture();
+  redis.omitMSetReply = true;
+  const receipt = await result(submit(alice));
+  assert.deepEqual(await store.savedLock(date, alice.id), receipt);
+  assert.equal(receipt.pathKey, pathKey(trail));
+  assert.deepEqual(await result(submit(alice)), receipt);
+  assert.equal((await stats()).totalSolves, 1);
+  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+    [alice.id]: '1',
+  });
 });
 
 await test('lock scores against recorded solves, credits the original discoverer, and replays the same result', async () => {

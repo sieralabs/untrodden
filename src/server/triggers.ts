@@ -65,8 +65,12 @@ export function createTriggers(
         redisKeys.paths(date),
         redisKeys.first(date),
         redisKeys.cells(date),
+        redisKeys.leaderboard(date),
         participantsKey,
-        ...participants.map((userId) => redisKeys.user(date, userId))
+        ...participants.flatMap((userId) => [
+          redisKeys.user(date, userId),
+          redisKeys.run(date, userId),
+        ])
       );
       if ((await transaction.exec()).length > 0) {
         return context.json({ status: 'cleaned' });

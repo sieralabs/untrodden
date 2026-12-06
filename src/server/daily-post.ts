@@ -2,21 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { context, reddit, redis } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import { generate } from '../shared/puzzle.ts';
+import { trailRules } from '../shared/rules.ts';
 import { redisKeys } from './redis.ts';
 
 const howTo =
-  'Find the path nobody else took! Move up, down, left or right from the start to the summit without revisiting a cell. ' +
-  'Add every number you touch, including the start and summit, to match the target. ' +
+  `Find the path nobody else took! ${trailRules.join(' ')} ` +
   'Any valid trail clears the day, but rarer trails score higher. The first player to find each route is credited as its discoverer.';
 
 type PostId = Post['id'];
 type Guide = { id: Comment['id']; pinned: boolean };
-type PostStore = Pick<typeof redis, 'get' | 'set'> & {
+type PostStore = Pick<typeof redis, 'get' | 'mGet' | 'set'> & {
   watch(...keys: string[]): Promise<{
     multi(): Promise<void>;
     del(key: string): Promise<unknown>;
     mSet(values: Record<string, string>): Promise<unknown>;
-    exec(): Promise<unknown[]>;
+    exec(): Promise<unknown[] | null>;
     unwatch(): Promise<unknown>;
   }>;
 };
@@ -68,8 +68,8 @@ export async function postToday(
   if (acquired !== 'OK') return { status: 'busy' };
 
   try {
-    const storedPost = (await store.get(redisKeys.post(date))) as
-      PostId | undefined;
+    const dayPost = redisKeys.post(date);
+    const storedPost = (await store.get(dayPost)) as PostId | undefined;
     let postId = storedPost;
     if (!postId) {
       await store.set(redisKeys.puzzle(date), JSON.stringify(generate(date)), {
@@ -90,23 +90,39 @@ export async function postToday(
       ]);
       if (owner !== token || wasDeleted) {
         await registration.unwatch();
-        if (!wasDeleted) await post.delete();
+        if (!wasDeleted) {
+          console.warn(
+            'Deleting an unregistered daily trail after losing its publishing lease.'
+          );
+          await post.delete();
+        }
         return { status: 'busy' };
       }
+      const postDate = redisKeys.postDate(postId);
       await registration.multi();
       await registration.mSet({
-        [redisKeys.post(date)]: postId,
-        [redisKeys.postDate(postId)]: date,
+        [dayPost]: postId,
+        [postDate]: date,
       });
-      const [registered] = await registration.exec();
-      if (registered !== 'OK') {
-        if (!(await store.get(deleted))) await post.delete();
-        return { status: 'busy' };
+      const registered = await registration.exec();
+      if (registered?.[0] !== 'OK') {
+        const [savedPost, savedDate, wasDeleted] = await store.mGet([
+          dayPost,
+          postDate,
+          deleted,
+        ]);
+        if (wasDeleted) return { status: 'busy' };
+        if (savedPost !== postId || savedDate !== date) {
+          console.warn(
+            'Deleting an unregistered daily trail after its publishing transaction did not commit.'
+          );
+          await post.delete();
+          return { status: 'busy' };
+        }
       }
     }
 
     const guideKey = redisKeys.guide(postId);
-    const dayPost = redisKeys.post(date);
     const saveGuide = async (next: Guide, previousId?: Guide['id']) => {
       const deleted = redisKeys.commentDeleted(next.id);
       const transaction = await store.watch(lease, dayPost, guideKey, deleted);
@@ -126,9 +142,10 @@ export async function postToday(
         return false;
       }
       await transaction.multi();
-      await transaction.mSet({ [guideKey]: JSON.stringify(next) });
-      const [saved] = await transaction.exec();
-      return saved === 'OK';
+      const nextValue = JSON.stringify(next);
+      await transaction.mSet({ [guideKey]: nextValue });
+      const saved = await transaction.exec();
+      return saved?.[0] === 'OK' || (await store.get(guideKey)) === nextValue;
     };
 
     const guide = await getGuide(store, postId);
