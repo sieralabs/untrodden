@@ -116,6 +116,7 @@ export function createGameStore(redis: RedisStorage) {
   ): Promise<RunChange> {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
+    const participants = redisKeys.participants(date);
     const prefix = hint && pathKey(hint.path);
     for (let attempt = 0; attempt < 8; attempt++) {
       const transaction = await redis.watch(user, key);
@@ -149,6 +150,7 @@ export function createGameStore(redis: RedisStorage) {
         const encoded = JSON.stringify(next);
         await transaction.mSet({ [key]: encoded });
         await transaction.expire(key, (2 * dayMs) / 1000);
+        await transaction.hSet(participants, { [userId]: '1' });
         const replies = await transaction.exec();
         executed = true;
         if (replies?.[0] === 'OK') return result;

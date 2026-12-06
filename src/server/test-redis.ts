@@ -72,7 +72,7 @@ export class MemoryRedis implements RedisStorage {
         }
         for (const [key, value] of Object.entries(writes))
           this.write(key, value);
-        if (!hashWrite) return this.omitMSetReply ? [0] : ['OK'];
+        if (!hashWrite) return ['OK'];
         const { key, fields } = hashWrite;
         const hash = this.hashes.get(key) ?? new Map<string, string>();
         const added = Object.keys(fields).filter(

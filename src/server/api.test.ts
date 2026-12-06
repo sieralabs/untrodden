@@ -178,6 +178,9 @@ await test('hint readback survives a timer write after a missing acknowledgement
   assert.deepEqual(await response.json(), trail.at(-1));
   assert.equal(wroteStart, true);
   assert.equal(watch.mock.callCount(), 2);
+  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+    [alice.id]: '1',
+  });
 });
 
 await test('a lock received before its timer started does not save a zero-time rank', async () => {

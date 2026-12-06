@@ -329,14 +329,20 @@ await test('an expired publisher deletes its unregistered post without overwriti
 await test('post deletion removes indexed daily data, leaving unrelated data and streaks', async () => {
   const { store, post } = postFixture();
   await post();
+  const unfinishedPlayer = 't2_unfinished';
   const daily = [
     redisKeys.paths(date),
     redisKeys.first(date),
     redisKeys.cells(date),
     redisKeys.user(date, userId),
+    redisKeys.run(date, userId),
+    redisKeys.run(date, unfinishedPlayer),
   ];
   await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
-  await store.hSet(redisKeys.participants(date), { [userId]: '1' });
+  await store.hSet(redisKeys.participants(date), {
+    [userId]: '1',
+    [unfinishedPlayer]: '1',
+  });
   await store.hSet(redisKeys.shares(postId), { [shareId]: userId });
   await store.set(redisKeys.streak(userId), '3');
   const otherDate = '2026-12-08';
