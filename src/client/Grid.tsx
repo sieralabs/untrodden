@@ -196,6 +196,7 @@ export function Grid({
                   key={cell}
                   className="cell"
                   data-cell={cell}
+                  data-awaiting-start={(isStart && !path.length) || undefined}
                   data-rejected={feedback?.cell === cell || undefined}
                   data-landmark={
                     isStart ? 'start' : isSummit ? 'summit' : undefined

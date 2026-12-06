@@ -245,7 +245,11 @@ await test(
       document.querySelector<HTMLButtonElement>(`[data-cell="${row},${col}"]`)!;
     await until(() => !!button('Try again'));
     button('Try again').click();
-    await until(() => !!button('Start trail'));
+    await until(() => !!button('Play'));
+    assert.match(
+      document.querySelector('.lede')?.textContent ?? '',
+      /START to SUMMIT and add up to 9/
+    );
     assert.equal(
       document.querySelector('time')?.getAttribute('datetime'),
       daily.date
@@ -254,9 +258,14 @@ await test(
       document.querySelector('.expedition-ticket strong')?.textContent,
       '9'
     );
-    button('Start trail').click();
+    button('Play').click();
     await until(() => !!document.querySelector('.board'));
     assert.equal(document.querySelectorAll('.cell').length, 25);
+    assert.match(
+      document.querySelector('.play-hint')?.textContent ?? '',
+      /Tap START, then drag to SUMMIT/
+    );
+    assert.equal(cell(0, 0).dataset.awaitingStart, 'true');
     assert.equal(button('Lock trail').disabled, true);
 
     // Invalid starts and diagonals cannot enter the trail.
@@ -502,7 +511,7 @@ await test(
       postData.date
     );
     assert.equal(document.querySelector('.board'), null);
-    assert.equal(button('Start trail'), undefined);
+    assert.equal(button('Play'), undefined);
     assert.equal(button('Lock trail'), undefined);
     assert.equal(lockRequests, 5);
   }

@@ -227,11 +227,13 @@ export function App() {
               nobody else took<span className="rust">.</span>
             </h1>
             <p className="lede">
-              One grid. A thousand possibilities.
-              <br />
-              The less traveled your trail, the more it’s worth.
+              Go from START to SUMMIT and add up to {puzzle.target}.
             </p>
           </div>
+          <button className="action" onClick={() => void beginTrail()}>
+            {result ? 'Open daily trail' : 'Play'}
+            <span aria-hidden="true">↗</span>
+          </button>
           <TrailArt />
           <div className="expedition-ticket">
             <div>
@@ -257,10 +259,6 @@ export function App() {
               ))}
             </ol>
           </section>
-          <button className="action" onClick={() => void beginTrail()}>
-            {result ? 'Open daily trail' : 'Start trail'}
-            <span aria-hidden="true">↗</span>
-          </button>
           {error && (
             <p className="error" role="alert">
               {error}
@@ -281,8 +279,10 @@ export function App() {
               FIELD MAP
             </span>
           </div>
-          <p className="play-hint">
-            Start at the trailhead. Reach the summit. Match the target.
+          <p className="play-hint" data-awaiting-start={!path.length}>
+            {path.length
+              ? 'Keep going until you reach SUMMIT with the exact target.'
+              : 'Tap START, then drag to SUMMIT.'}
           </p>
           <Grid
             puzzle={puzzle}
