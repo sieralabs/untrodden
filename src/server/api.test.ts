@@ -375,6 +375,28 @@ await test('an unregistered playtest post can start and lock a daily run', async
   await play(bob);
 });
 
+await test('a timer in flight survives the first daily post registration', async (context) => {
+  const { app, redis, advance } = await fixture();
+  const playtest = app(alice, 't3_playtest');
+  const mGet = redis.mGet.bind(redis);
+  let registered = false;
+  context.mock.method(redis, 'mGet', async (keys: string[]) => {
+    if (!registered && keys.includes(redisKeys.run(date, alice.id))) {
+      registered = true;
+      await redis.set(redisKeys.post(date), 't3_registered');
+      await redis.set(redisKeys.postDate('t3_registered'), date);
+      advance(1_000);
+    }
+    return mGet(keys);
+  });
+  const run = `/api/run?date=${date}`;
+  const started = await playtest.request(run, { method: 'POST' });
+  assert.equal(started.status, 200);
+  assert.equal(registered, true);
+  assert.equal(redis.conflicts, 1);
+  assert.equal((await started.json()).elapsedMs, 1_000);
+});
+
 await test('an unrelated timer start does not invalidate a lock transaction', async (context) => {
   const { board, redis, store } = await fixture();
   const now = new Date(`${date}T12:00:00Z`).getTime();
