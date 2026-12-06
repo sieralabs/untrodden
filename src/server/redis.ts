@@ -91,13 +91,17 @@ function emptyCells(puzzle: Puzzle): number[][] {
 export function createGameStore(redis: RedisStorage) {
   async function postGeneration(date: string, requestPost?: string) {
     const mapping = redisKeys.post(date);
-    const post = requestPost ?? (await redis.get(mapping)) ?? null;
-    const keys = post ? [mapping, redisKeys.postDeleted(post)] : [mapping];
+    const post = (await redis.get(mapping)) ?? null;
+    const posts = new Set([post, requestPost]);
+    const keys = [
+      mapping,
+      ...[...posts].flatMap((id) => (id ? [redisKeys.postDeleted(id)] : [])),
+    ];
     return {
       keys,
       async isOpen() {
-        const [registered, deleted] = await redis.mGet(keys);
-        return (registered ?? null) === post && !deleted;
+        const [registered, ...deleted] = await redis.mGet(keys);
+        return (registered ?? null) === post && !deleted.some(Boolean);
       },
     };
   }

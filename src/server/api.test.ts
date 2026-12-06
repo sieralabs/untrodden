@@ -312,6 +312,28 @@ await test('deletion fences in-flight and concurrent writes to the old post gene
   assert.equal((await hint(alice, replacement)).status, 200);
 });
 
+await test('an unregistered playtest post can start and lock a daily run', async () => {
+  const { app, redis } = await fixture();
+  const playtest = 't3_playtest';
+  const play = async (actor: typeof alice) => {
+    assert.equal(
+      (await app(actor, playtest).request(`/api/run?date=${date}`, {
+        method: 'POST',
+      })).status,
+      200
+    );
+    const receipt = await app(actor, playtest).request('/api/lock', {
+      method: 'POST',
+      body: JSON.stringify({ date, path: trail }),
+    });
+    assert.equal(receipt.status, 200);
+    assert.equal((await receipt.json()).playerName, actor.username);
+  };
+  await play(alice);
+  await redis.set(redisKeys.post(date), 't3_registered');
+  await play(bob);
+});
+
 await test('an unrelated timer start does not invalidate a lock transaction', async (context) => {
   const { board, redis, store } = await fixture();
   const now = new Date(`${date}T12:00:00Z`).getTime();
