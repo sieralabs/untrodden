@@ -292,10 +292,11 @@ await test(
 
     // Coalesced fast pointer input crosses intermediate cells in order.
     const board = document.querySelector<HTMLDivElement>('.board')!;
+    let boardOffset = 0;
     board.querySelectorAll<HTMLButtonElement>('[data-cell]').forEach((item) => {
       const [r, c] = item.dataset.cell!.split(',').map(Number);
       item.getBoundingClientRect = () =>
-        new dom.window.DOMRect(c! * 44, r! * 44, 40, 40);
+        new dom.window.DOMRect(c! * 44, r! * 44 + boardOffset, 40, 40);
     });
     board.setPointerCapture = () => {};
     const pointer = { bubbles: true, pointerId: 1, clientX: 20, clientY: 20 };
@@ -371,6 +372,25 @@ await test(
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     assert.equal(button('Lock trail').disabled, false);
+    button('Reset trail').click();
+    await until(() => !document.querySelector('[aria-pressed="true"]'));
+
+    cell(0, 0).dispatchEvent(
+      new dom.window.PointerEvent('pointerdown', pointer)
+    );
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    boardOffset = 44;
+    const shifted = { ...pointer, clientX: 64, clientY: 64 };
+    board.dispatchEvent(new dom.window.PointerEvent('pointermove', shifted));
+    await until(() => cell(0, 1).getAttribute('aria-pressed') === 'true');
+    board.dispatchEvent(new dom.window.PointerEvent('pointerup', shifted));
+    assert.equal(cell(1, 1).getAttribute('aria-pressed'), 'false');
+    boardOffset = 0;
+
+    for (const { row, col } of solution.slice(2)) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
     // A pointer captured before submission must not edit the locked draft.
     cell(4, 4).dispatchEvent(
       new dom.window.PointerEvent('pointerdown', {

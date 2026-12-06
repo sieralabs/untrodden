@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
 import { meterMessage, traceCells, visitCell } from './trail-input.ts';
-import type { CellHit, Point } from './trail-input.ts';
+import type { Point } from './trail-input.ts';
 
 export function Grid({
   puzzle,
@@ -27,7 +27,7 @@ export function Grid({
     id: number;
     point: Point;
     cell: string | undefined;
-    cells: CellHit[];
+    cells: HTMLButtonElement[];
     stop: () => void;
   } | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -109,11 +109,7 @@ export function Grid({
       point: { x: event.clientX, y: event.clientY },
       cell,
       cells: Array.from(
-        board.querySelectorAll<HTMLButtonElement>('button[data-cell]'),
-        (button) => ({
-          key: button.dataset.cell!,
-          rect: button.getBoundingClientRect(),
-        })
+        board.querySelectorAll<HTMLButtonElement>('button[data-cell]')
       ),
       stop,
     };
@@ -131,10 +127,14 @@ export function Grid({
   function extendDrag(event: globalThis.PointerEvent) {
     const active = drag.current;
     if (disabled || event.pointerId !== active?.id) return;
+    const cells = active.cells.map((button) => ({
+      key: button.dataset.cell!,
+      rect: button.getBoundingClientRect(),
+    }));
     const samples = event.getCoalescedEvents?.() ?? [];
     for (const sample of [...samples, event]) {
       const to = { x: sample.clientX, y: sample.clientY };
-      const segment = traceCells(active.point, to, active.cells);
+      const segment = traceCells(active.point, to, cells);
       for (const cell of segment.keys) {
         if (cell !== active.cell) visit(cell, true);
         active.cell = cell;
