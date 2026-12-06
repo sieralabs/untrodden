@@ -157,6 +157,9 @@ export function createGameStore(redis: RedisStorage) {
         if (replies?.[0] === 'OK' && typeof replies[1] === 'number') {
           return { status: 'locked', result, created: true };
         }
+        const receipt = await savedLock(date, player.id);
+        if (receipt)
+          return { status: 'locked', result: receipt, created: false };
         if (replies?.length) throw new Error('Unable to commit trail');
       } finally {
         if (!executed) await transaction.discard();
