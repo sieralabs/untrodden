@@ -9,7 +9,14 @@ export function createShare({
   client = reddit,
   getContext = () => redditContext,
 }: {
-  store?: Pick<typeof redis, 'get' | 'hSet'>;
+  store?: Pick<typeof redis, 'get'> & {
+    watch(...keys: string[]): Promise<{
+      multi(): Promise<void>;
+      hSet(key: string, fields: Record<string, string>): Promise<unknown>;
+      exec(): Promise<unknown[]>;
+      unwatch(): Promise<unknown>;
+    }>;
+  };
   client?: {
     submitComment(
       options: Parameters<typeof reddit.submitComment>[0]
@@ -27,7 +34,8 @@ export function createShare({
         404
       );
 
-    const date = await store.get(redisKeys.postDate(postId));
+    const postDate = redisKeys.postDate(postId);
+    const date = await store.get(postDate);
     if (!date || (await store.get(redisKeys.post(date))) !== postId) {
       return context.json({ error: 'This is not a daily trail post.' }, 404);
     }
@@ -44,7 +52,23 @@ export function createShare({
         `Rarity: ${result.rarityScore} · Trail streak: ${result.streak} days`,
     });
     try {
-      await store.hSet(redisKeys.shares(postId), { [comment.id]: userId });
+      const dayPost = redisKeys.post(date);
+      const deleted = redisKeys.commentDeleted(comment.id);
+      const transaction = await store.watch(postDate, dayPost, deleted);
+      const [currentDate, currentPost, wasDeleted] = await Promise.all([
+        store.get(postDate),
+        store.get(dayPost),
+        store.get(deleted),
+      ]);
+      if (currentDate === date && currentPost === postId && !wasDeleted) {
+        await transaction.multi();
+        await transaction.hSet(redisKeys.shares(postId), {
+          [comment.id]: userId,
+        });
+        await transaction.exec();
+      } else {
+        await transaction.unwatch();
+      }
     } catch {
       console.warn('Published a trail reply but could not index it.');
     }

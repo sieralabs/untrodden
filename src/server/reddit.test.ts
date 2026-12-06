@@ -37,7 +37,7 @@ function memoryStore() {
       if (values.delete(key) || hashes.delete(key)) changed(key);
     }
   };
-  return {
+  const store = {
     async get(key: string) {
       return values.get(key);
     },
@@ -53,6 +53,7 @@ function memoryStore() {
       const snapshot = keys.map((key) => versions.get(key));
       let toDelete: string[] = [];
       let toSet: Record<string, string> | undefined;
+      let toHash: [string, Record<string, string>] | undefined;
       return {
         async multi() {},
         async del(...keys: string[]) {
@@ -61,7 +62,10 @@ function memoryStore() {
         async mSet(entries: Record<string, string>) {
           toSet = entries;
         },
-        async exec() {
+        async hSet(key: string, fields: Record<string, string>) {
+          toHash = [key, fields];
+        },
+        async exec(): Promise<unknown[]> {
           if (
             keys.some((key, index) => versions.get(key) !== snapshot[index])
           ) {
@@ -71,13 +75,14 @@ function memoryStore() {
             await mSet(toSet);
             return ['OK'];
           }
+          if (toHash) return [await store.hSet(...toHash)];
           await del(...toDelete);
           return [toDelete.length];
         },
         async unwatch() {},
       };
     },
-    async hSet(key: string, fields: Record<string, string>) {
+    async hSet(key: string, fields: Record<string, string>): Promise<number> {
       const hash = hashes.get(key) ?? new Map<string, string>();
       const count = Object.keys(fields).filter(
         (field) => !hash.has(field)
@@ -95,6 +100,7 @@ function memoryStore() {
       return fields.filter((field) => hashes.get(key)?.delete(field)).length;
     },
   };
+  return store;
 }
 
 function postJson(app: Hono, path: string, body?: unknown) {
@@ -249,6 +255,24 @@ await test('deleting a guide during pinning leaves the record clear for a retry'
     await store.get(redisKeys.guide(postId)),
     JSON.stringify({ id: 't1_replacement', pinned: true })
   );
+});
+
+await test('a guide deleted before registration is not saved or pinned', async () => {
+  const { store, client, distinguish, post, deleteComment } = postFixture();
+  const triggers = createTriggers(store);
+  client.submitComment.mock.mockImplementationOnce(async () => {
+    const removal = await postJson(triggers, '/on-comment-delete', {
+      postId,
+      commentId: guideId,
+    });
+    assert.equal(removal.status, 200);
+    return { id: guideId, distinguish, delete: deleteComment };
+  });
+
+  assert.deepEqual(await post(), { status: 'busy' });
+  assert.equal(await store.get(redisKeys.guide(postId)), undefined);
+  assert.equal(distinguish.mock.callCount(), 0);
+  assert.equal(deleteComment.mock.callCount(), 0);
 });
 
 await test('an expired publisher deletes its unregistered post without overwriting a replacement', async () => {
@@ -456,6 +480,31 @@ await test('an index write failure does not report a published reply as failed',
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { commentId: shareId, url });
   assert.equal(submitComment.mock.callCount(), 1);
+});
+
+await test('share does not recreate the index when the post is deleted after publication', async () => {
+  const { store, post } = postFixture();
+  await post();
+  await store.set(
+    redisKeys.user(date, userId),
+    JSON.stringify({ rarityScore: 42, streak: 3 })
+  );
+  const triggers = createTriggers(store);
+  const app = createShare({
+    store,
+    client: {
+      async submitComment() {
+        const removal = await postJson(triggers, '/on-post-delete', { postId });
+        assert.deepEqual(await removal.json(), { status: 'cleaned' });
+        return { id: shareId, url: '' };
+      },
+    },
+    getContext: () => ({ postId, userId }),
+  });
+  const response = await postJson(app, '/share');
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { commentId: shareId, url: '' });
+  assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
 });
 
 await test('share refuses anonymous users, unknown posts and players without their own lock', async () => {

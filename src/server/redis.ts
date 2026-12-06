@@ -14,6 +14,7 @@ export const redisKeys = {
   post: (date: string) => `day:${date}:post`,
   postDate: (postId: string) => `post:${postId}:date`,
   postDeleted: (postId: string) => `post:${postId}:deleted`,
+  commentDeleted: (commentId: string) => `comment:${commentId}:deleted`,
   postLease: (date: string) => `day:${date}:post-lease`,
   guide: (postId: string) => `post:${postId}:guide`,
   shares: (postId: string) => `post:${postId}:shares`,

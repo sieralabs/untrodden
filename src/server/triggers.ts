@@ -84,6 +84,9 @@ export function createTriggers(
     if (!(await store.get(redisKeys.postDate(postId)))) {
       return context.json({ status: 'ignored' });
     }
+    await store.set(redisKeys.commentDeleted(commentId), '1', {
+      expiration: new Date(Date.now() + 120_000),
+    });
 
     const guideKey = redisKeys.guide(postId);
     let guideRemoved = false;

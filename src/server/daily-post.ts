@@ -108,16 +108,19 @@ export async function postToday(
     const guideKey = redisKeys.guide(postId);
     const dayPost = redisKeys.post(date);
     const saveGuide = async (next: Guide, previousId?: Guide['id']) => {
-      const transaction = await store.watch(lease, dayPost, guideKey);
-      const [owner, currentPost, currentGuide] = await Promise.all([
+      const deleted = redisKeys.commentDeleted(next.id);
+      const transaction = await store.watch(lease, dayPost, guideKey, deleted);
+      const [owner, currentPost, currentGuide, wasDeleted] = await Promise.all([
         store.get(lease),
         store.get(dayPost),
         getGuide(store, postId),
+        store.get(deleted),
       ]);
       if (
         owner !== token ||
         currentPost !== postId ||
-        currentGuide?.id !== previousId
+        currentGuide?.id !== previousId ||
+        wasDeleted
       ) {
         await transaction.unwatch();
         return false;
@@ -139,7 +142,8 @@ export async function postToday(
           text: howTo,
         });
         if (!(await saveGuide({ id: submitted.id, pinned: false }))) {
-          await submitted.delete();
+          if (!(await store.get(redisKeys.commentDeleted(submitted.id))))
+            await submitted.delete();
           return { status: 'busy' };
         }
         comment = submitted;
