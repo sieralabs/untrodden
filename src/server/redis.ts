@@ -126,7 +126,12 @@ export function createGameStore(redis: RedisStorage) {
         await transaction.expire(key, (2 * dayMs) / 1000);
         const replies = await transaction.exec();
         executed = true;
-        if (replies?.[0] === 'OK' || (await redis.get(key)) === encoded)
+        if (replies?.[0] === 'OK') return 'ok';
+        const persisted = read<RunState>(await redis.get(key));
+        if (
+          persisted &&
+          (hint ? persisted.hintClaim === next.hintClaim : persisted.started !== null)
+        )
           return 'ok';
       } finally {
         if (!executed) await transaction.discard();

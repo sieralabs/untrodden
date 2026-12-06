@@ -146,6 +146,33 @@ await test('hints continue the trail, cannot be spent twice, and exclude the dai
   );
 });
 
+await test('hint readback survives a timer write after a missing acknowledgement', async (context) => {
+  const { app, redis } = await fixture();
+  redis.omitMSetReply = true;
+  const get = redis.get.bind(redis);
+  const watch = context.mock.method(redis, 'watch');
+  const key = redisKeys.run(date, alice.id);
+  let wroteStart = false;
+  context.mock.method(redis, 'get', async (name: string) => {
+    if (name === key && !wroteStart) {
+      wroteStart = true;
+      const start = await app(alice).request(`/api/run?date=${date}`, {
+        method: 'POST',
+      });
+      assert.equal(start.status, 200);
+    }
+    return get(name);
+  });
+  const response = await app(alice).request('/api/hint', {
+    method: 'POST',
+    body: JSON.stringify({ date, path: trail.slice(0, 8) }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), trail.at(-1));
+  assert.equal(wroteStart, true);
+  assert.equal(watch.mock.callCount(), 2);
+});
+
 await test('the leaderboard limits entries to ten and returns the player rank separately', async () => {
   const { app, submit, advance, result } = await fixture();
   for (let i = 1; i <= 11; i++) {
