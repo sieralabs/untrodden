@@ -187,9 +187,7 @@ await test('hint readback survives a timer write after a missing acknowledgement
   assert.deepEqual(await response.json(), trail.at(-1));
   assert.equal(wroteStart, true);
   assert.equal(watch.mock.callCount(), 2);
-  assert.deepEqual(redis.hGetAll(redisKeys.runParticipants(date)), {
-    [alice.id]: '1',
-  });
+  assert.notEqual(await get(redisKeys.run(date, alice.id)), undefined);
 });
 
 await test('a lock received before its timer started does not save a zero-time rank', async () => {
@@ -233,6 +231,7 @@ await test('deleting and replacing a post preserves the daily hint claim and ran
       body: JSON.stringify({ date, path: trail.slice(0, length) }),
     });
   await start(alice);
+  const timer = await redis.get(redisKeys.run(date, alice.id));
   const firstHint = await hint(8);
   assert.equal(firstHint.status, 200);
   const cell = await firstHint.json();
@@ -241,7 +240,7 @@ await test('deleting and replacing a post preserves the daily hint claim and ran
     body: JSON.stringify({ postId: post }),
   });
   assert.deepEqual(await deleted.json(), { status: 'cleaned' });
-  assert.equal(await redis.get(redisKeys.run(date, alice.id)), undefined);
+  assert.equal(await redis.get(redisKeys.run(date, alice.id)), timer);
   await useDay(date);
   await redis.set(redisKeys.post(date), 't3_replacement');
   await redis.set(redisKeys.postDate('t3_replacement'), date);
@@ -272,13 +271,14 @@ await test('deletion fences in-flight and concurrent writes to the old post gene
   await redis.set(redisKeys.post(date), post);
   await redis.set(redisKeys.postDate(post), date);
   assert.equal((await start(bob, post)).status, 200);
+  const timer = await redis.get(redisKeys.run(date, bob.id));
 
   const hKeys = redis.hKeys.bind(redis);
   const concurrent: number[] = [];
   const hints: number[] = [];
   context.mock.method(redis, 'hKeys', async (key: string) => {
     const users = await hKeys(key);
-    if (key === redisKeys.runParticipants(date)) {
+    if (key === redisKeys.participants(date)) {
       const newcomer = { id: `t2_new${concurrent.length}`, username: 'new' };
       concurrent.push((await start(newcomer)).status);
       hints.push((await hint(newcomer, post)).status);
@@ -307,11 +307,50 @@ await test('deletion fences in-flight and concurrent writes to the old post gene
   assert.deepEqual(hints, [410]);
   assert.equal(await redis.get(redisKeys.postDate(post)), undefined);
   assert.equal(await redis.get(redisKeys.run(date, alice.id)), undefined);
-  assert.equal(await redis.get(redisKeys.run(date, bob.id)), undefined);
+  assert.equal(await redis.get(redisKeys.run(date, bob.id)), timer);
   assert.equal((await start(alice, post)).status, 410);
   assert.equal((await hint(alice, post)).status, 410);
   assert.equal((await start(alice, replacement)).status, 200);
   assert.equal((await hint(alice, replacement)).status, 200);
+});
+
+await test('a ranked solve on a replacement post keeps the original daily start', async () => {
+  const { app, redis, board, useDay, advance } = await fixture();
+  const original = 't3_original';
+  const replacement = 't3_replacement';
+  const run = `/api/run?date=${date}`;
+  await redis.set(redisKeys.post(date), original);
+  await redis.set(redisKeys.postDate(original), date);
+  assert.equal((await app(alice, original).request(run, { method: 'POST' })).status, 200);
+  advance(60_000);
+  const deletion = await createTriggers(redis).request('/on-post-delete', {
+    method: 'POST',
+    body: JSON.stringify({ postId: original }),
+  });
+  assert.deepEqual(await deletion.json(), { status: 'cleaned' });
+
+  await redis.set(redisKeys.puzzle(date), JSON.stringify(board));
+  await redis.set(redisKeys.post(date), replacement);
+  await redis.set(redisKeys.postDate(replacement), date);
+  const current = app(alice, replacement);
+  const resumed = await current.request(run, { method: 'POST' });
+  assert.equal(resumed.status, 200);
+  assert.equal((await resumed.json()).elapsedMs, 60_000);
+  advance(1_000);
+  const locked = await current.request('/api/lock', {
+    method: 'POST',
+    body: JSON.stringify({ date, path: trail }),
+  });
+  assert.equal(locked.status, 200);
+  assert.equal((await locked.json()).elapsedMs, 61_000);
+  const ranks = await current.request('/api/leaderboard');
+  const ranking = await ranks.json();
+  assert.equal(ranking.ownRank, 1);
+  assert.equal(ranking.entries[0].elapsedMs, 61_000);
+
+  await useDay('2026-12-07');
+  const next = await app(alice).request('/api/run?date=2026-12-07');
+  assert.equal((await next.json()).elapsedMs, null);
 });
 
 await test('an unregistered playtest post can start and lock a daily run', async () => {
@@ -342,15 +381,15 @@ await test('an unrelated timer start does not invalidate a lock transaction', as
   await store.updateRun(date, alice.id, now);
   const mGet = redis.mGet.bind(redis);
   const watch = redis.watch.bind(redis);
-  const indexExpirations: number[] = [];
+  const timerExpirations: number[] = [];
   context.mock.method(redis, 'watch', async (...keys: string[]) => {
     const transaction = await watch(...keys);
     const expire = transaction.expire.bind(transaction);
     return {
       ...transaction,
       async expire(key: string, seconds: number) {
-        if (key === redisKeys.runParticipants(date))
-          indexExpirations.push(seconds);
+        if (key === redisKeys.run(date, bob.id))
+          timerExpirations.push(seconds);
         return expire();
       },
     };
@@ -366,7 +405,7 @@ await test('an unrelated timer start does not invalidate a lock transaction', as
   assert.equal((await store.lock(board, alice, trail, now)).status, 'locked');
   assert.equal(startedBob, true);
   assert.equal(redis.conflicts, 0);
-  assert.deepEqual(indexExpirations, [172800]);
+  assert.deepEqual(timerExpirations, [172800]);
 });
 
 await test('the leaderboard limits entries to ten and returns the player rank separately', async () => {

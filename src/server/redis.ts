@@ -20,7 +20,6 @@ export const redisKeys = {
   streak: (userId: string) => `user:${userId}:streak`,
   cells: (date: string) => `day:${date}:cells`,
   participants: (date: string) => `day:${date}:participants`,
-  runParticipants: (date: string) => `day:${date}:run-participants`,
   post: (date: string) => `day:${date}:post`,
   postDate: (postId: string) => `post:${postId}:date`,
   postDeleted: (postId: string) => `post:${postId}:deleted`,
@@ -77,11 +76,6 @@ type LockOutcome =
 
 function read<T>(value: string | null | undefined): T | undefined {
   return value == null ? undefined : (JSON.parse(value) as T);
-}
-
-export function legacyHint(run: string | null | undefined) {
-  const state = read<RunState>(run);
-  return state?.hinted ? JSON.stringify(state.hint ?? {}) : undefined;
 }
 
 function emptyCells(puzzle: Puzzle): number[][] {
@@ -146,7 +140,6 @@ export function createGameStore(redis: RedisStorage) {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
     const hintKey = redisKeys.hint(date, userId);
-    const participants = redisKeys.runParticipants(date);
     const prefix = hint && pathKey(hint.path);
     const generation = await postGeneration(date, postId);
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -185,8 +178,6 @@ export function createGameStore(redis: RedisStorage) {
             [key]: JSON.stringify({ ...state, started: now }),
           });
           await transaction.expire(key, (2 * dayMs) / 1000);
-          await transaction.hSet(participants, { [userId]: '1' });
-          await transaction.expire(participants, (2 * dayMs) / 1000);
         }
         const replies = await transaction.exec();
         executed = true;

@@ -66,7 +66,6 @@ function memoryStore(mSetReply: unknown[] = ['OK']) {
         async mSet(entries: Record<string, string>) {
           toSet = entries;
         },
-        async expire() {},
         async hSet(key: string, fields: Record<string, string>) {
           toHash = [key, fields];
         },
@@ -78,7 +77,7 @@ function memoryStore(mSetReply: unknown[] = ['OK']) {
           }
           if (toSet) {
             await mSet(toSet);
-            if (!toDelete.length) return mSetReply;
+            return mSetReply;
           }
           if (toHash) return [await store.hSet(...toHash)];
           await del(...toDelete);
@@ -328,7 +327,7 @@ await test('an expired publisher deletes its unregistered post without overwriti
   assert.equal(deletePost.mock.callCount(), 1);
 });
 
-await test('post deletion removes indexed daily data, leaving unrelated data and streaks', async () => {
+await test('post deletion removes post data but preserves daily timers, hints and streaks', async () => {
   const { store, post } = postFixture();
   await post();
   const unfinishedPlayer = 't2_unfinished';
@@ -337,19 +336,15 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     redisKeys.first(date),
     redisKeys.cells(date),
     redisKeys.user(date, userId),
-    redisKeys.run(date, userId),
-    redisKeys.run(date, unfinishedPlayer),
   ];
   await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
-  await store.mSet({
+  const runs = {
     [redisKeys.run(date, userId)]: JSON.stringify({ started: 1, hinted: true }),
     [redisKeys.run(date, unfinishedPlayer)]: JSON.stringify({ started: 2 }),
-  });
+  };
+  await store.mSet(runs);
   await store.hSet(redisKeys.participants(date), {
     [userId]: '1',
-  });
-  await store.hSet(redisKeys.runParticipants(date), {
-    [unfinishedPlayer]: '1',
   });
   await store.hSet(redisKeys.shares(postId), { [shareId]: userId });
   await store.set(redisKeys.streak(userId), '3');
@@ -380,8 +375,8 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     assert.equal(await store.get(key), undefined, key);
   }
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), []);
-  assert.deepEqual(await store.hKeys(redisKeys.runParticipants(date)), []);
-  assert.equal(await store.get(redisKeys.hint(date, userId)), '{}');
+  for (const [key, value] of Object.entries(runs))
+    assert.equal(await store.get(key), value, key);
   assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
   assert.equal(await store.get(redisKeys.streak(userId)), '3');
   assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
@@ -430,8 +425,11 @@ await test('the moderator menu replaces a post when its deletion cleanup was int
     delete: mock.fn(async () => {}),
   }));
   await store.set(redisKeys.postDeleted(postId), '1');
-  await store.mSet({ [redisKeys.run(date, userId)]: '{"started":1}' });
-  await store.hSet(redisKeys.runParticipants(date), { [userId]: '1' });
+  await store.mSet({
+    [redisKeys.run(date, userId)]: '{"started":1}',
+    [redisKeys.user(date, userId)]: 'stored receipt',
+  });
+  await store.hSet(redisKeys.participants(date), { [userId]: '1' });
 
   const response = await postJson(createMenu(post), '/post-today');
   assert.deepEqual(await response.json(), {
@@ -440,7 +438,8 @@ await test('the moderator menu replaces a post when its deletion cleanup was int
   });
   assert.equal(await store.get(redisKeys.post(date)), replacement);
   assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
-  assert.equal(await store.get(redisKeys.run(date, userId)), undefined);
+  assert.equal(await store.get(redisKeys.user(date, userId)), undefined);
+  assert.equal(await store.get(redisKeys.run(date, userId)), '{"started":1}');
 });
 
 await test('comment deletion cleans the matching share or guide, not scores or unrelated comments', async () => {
