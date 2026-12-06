@@ -128,10 +128,12 @@ await test('hints continue the trail, cannot be spent twice, and exclude the dai
     await responses.find(({ status }) => status === 200)!.json(),
     trail.at(-1)
   );
+  assert.equal((await hint([trail[0]!, trail[2]!])).status, 409);
   advance(3000);
   const receipt = await result(submit(alice));
   assert.equal(receipt.elapsedMs, 3000);
   assert.equal(receipt.hinted, true);
+  assert.equal((await hint([trail[0]!, trail[2]!])).status, 409);
   assert.deepEqual(await (await app(alice).request(run)).json(), {
     elapsedMs: 3000,
     hinted: true,

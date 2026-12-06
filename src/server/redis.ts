@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { generate, pathKey } from '../shared/puzzle.ts';
+import { generate, nextHint, pathKey } from '../shared/puzzle.ts';
 import { dayMs } from '../shared/time.ts';
 import type {
   Cell,
@@ -58,7 +58,15 @@ export type RedisStorage = {
 };
 
 export type Player = { id: string; username: string };
-type RunState = { started: number | null; hinted: boolean; hintClaim?: string };
+type RunState = {
+  started: number | null;
+  hinted: boolean;
+  hintClaim?: string;
+};
+type RunChange =
+  | { status: 'started' }
+  | { status: 'hint'; cell: Cell }
+  | { status: 'locked' | 'used' | 'busy' | 'dead_end' };
 
 type LockOutcome =
   | { status: 'locked'; result: LockResult; created: boolean }
@@ -104,8 +112,8 @@ export function createGameStore(redis: RedisStorage) {
     date: string,
     userId: string,
     now: number,
-    hint: boolean
-  ) {
+    hint?: { puzzle: Puzzle; path: readonly Cell[] }
+  ): Promise<RunChange> {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -114,31 +122,45 @@ export function createGameStore(redis: RedisStorage) {
       try {
         await transaction.multi();
         const [saved, raw] = await redis.mGet([user, key]);
-        if (saved) return 'locked';
+        if (saved) return { status: 'locked' };
         const state = read<RunState>(raw) ?? { started: null, hinted: false };
-        if (hint ? state.hinted : state.started !== null)
-          return hint ? 'used' : 'ok';
-        const next: RunState = hint
-          ? { ...state, hinted: true, hintClaim: randomUUID() }
-          : { ...state, started: now };
+        let next: RunState;
+        let result: RunChange;
+        if (hint) {
+          if (state.hinted) return { status: 'used' };
+          const cell = nextHint(hint.puzzle, hint.path);
+          if (!cell) return { status: 'dead_end' };
+          next = {
+            ...state,
+            hinted: true,
+            hintClaim: randomUUID(),
+          };
+          result = { status: 'hint', cell };
+        } else {
+          if (state.started !== null) return { status: 'started' };
+          next = { ...state, started: now };
+          result = { status: 'started' };
+        }
         const encoded = JSON.stringify(next);
         await transaction.mSet({ [key]: encoded });
         await transaction.expire(key, (2 * dayMs) / 1000);
         const replies = await transaction.exec();
         executed = true;
-        if (replies?.[0] === 'OK') return 'ok';
+        if (replies?.[0] === 'OK') return result;
         const persisted = read<RunState>(await redis.get(key));
         if (
           persisted &&
-          (hint ? persisted.hintClaim === next.hintClaim : persisted.started !== null)
+          (result.status === 'hint'
+            ? persisted.hintClaim === next.hintClaim
+            : persisted.started !== null)
         )
-          return 'ok';
+          return result;
       } finally {
         if (!executed) await transaction.discard();
       }
       if (attempt < 7) await delay(Math.random() * 5 * (attempt + 1));
     }
-    return 'busy';
+    return { status: 'busy' };
   }
 
   async function leaderboard(
