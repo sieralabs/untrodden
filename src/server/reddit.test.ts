@@ -108,15 +108,18 @@ function postJson(app: Hono, path: string, body?: unknown) {
 function postFixture() {
   const store = memoryStore();
   const distinguish = mock.fn(async (_sticky?: boolean) => {});
+  const deletePost = mock.fn(async () => {});
   const comment = { id: guideId, distinguish } as const;
   const client = {
-    submitCustomPost: mock.fn(async () => ({ id: postId }) as const),
+    submitCustomPost: mock.fn(
+      async () => ({ id: postId, delete: deletePost }) as const
+    ),
     submitComment: mock.fn(async () => comment),
     getCommentById: mock.fn(async () => comment),
   };
   const now = () => new Date('2026-12-06T20:30:00-05:00');
   const post = () => postToday(subredditName, { store, client, now });
-  return { store, client, distinguish, post };
+  return { store, client, distinguish, post, deletePost };
 }
 
 await test('the scheduled handler creates the UTC-day puzzle and pins a guide on the custom post', async () => {
@@ -183,6 +186,42 @@ await test('a retry after pinning fails reuses the post and its guide', async ()
   assert.equal(client.submitComment.mock.callCount(), 1);
   assert.deepEqual(client.getCommentById.mock.calls[0]?.arguments, [guideId]);
   assert.deepEqual(distinguish.mock.calls[1]?.arguments, [true]);
+});
+
+await test('a post deleted before registration is not saved as the daily trail', async () => {
+  const { store, client, post, deletePost } = postFixture();
+  const triggers = createTriggers(store);
+  client.submitCustomPost.mock.mockImplementationOnce(async () => {
+    const removal = await postJson(triggers, '/on-post-delete', {
+      postId,
+      source: EventSource.USER,
+    });
+    assert.equal(removal.status, 200);
+    return { id: postId, delete: deletePost } as const;
+  });
+  assert.deepEqual(await post(), { status: 'busy' });
+  assert.equal(await store.get(redisKeys.post(date)), undefined);
+  assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
+  assert.equal(client.submitComment.mock.callCount(), 0);
+  assert.equal(deletePost.mock.callCount(), 0);
+});
+
+await test('an expired publisher deletes its unregistered post without overwriting a replacement', async () => {
+  const { store, client, post, deletePost } = postFixture();
+  const replacement = 't3_replacement';
+  client.submitCustomPost.mock.mockImplementationOnce(async () => {
+    await store.set(redisKeys.postLease(date), 'new owner');
+    await store.mSet({
+      [redisKeys.post(date)]: replacement,
+      [redisKeys.postDate(replacement)]: date,
+    });
+    return { id: postId, delete: deletePost } as const;
+  });
+  assert.deepEqual(await post(), { status: 'busy' });
+  assert.equal(await store.get(redisKeys.post(date)), replacement);
+  assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
+  assert.equal(client.submitComment.mock.callCount(), 0);
+  assert.equal(deletePost.mock.callCount(), 1);
 });
 
 await test('post deletion removes indexed daily data, leaving unrelated data and streaks', async () => {

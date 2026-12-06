@@ -17,7 +17,7 @@ function field(body: unknown, key: string) {
 }
 
 export function createTriggers(
-  store: Pick<typeof redis, 'get' | 'del' | 'hKeys' | 'hDel'> & {
+  store: Pick<typeof redis, 'get' | 'set' | 'del' | 'hKeys' | 'hDel'> & {
     watch(...keys: string[]): Promise<{
       multi(): Promise<void>;
       del(...keys: string[]): Promise<unknown>;
@@ -35,6 +35,9 @@ export function createTriggers(
     if (field(body, 'source') === EventSource.MODERATOR) {
       return context.json({ status: 'ignored' });
     }
+    await store.set(redisKeys.postDeleted(postId), '1', {
+      expiration: new Date(Date.now() + 120_000),
+    });
     const date = await store.get(redisKeys.postDate(postId));
     if (!date) return context.json({ status: 'ignored' });
 

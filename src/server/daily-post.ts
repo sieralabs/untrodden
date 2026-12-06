@@ -11,11 +11,12 @@ const howTo =
 
 type PostId = Post['id'];
 type Guide = { id: Comment['id']; pinned: boolean };
-type PostStore = Pick<typeof redis, 'get' | 'set' | 'mSet'> & {
-  watch(key: string): Promise<{
+type PostStore = Pick<typeof redis, 'get' | 'set'> & {
+  watch(...keys: string[]): Promise<{
     multi(): Promise<void>;
     del(key: string): Promise<unknown>;
-    exec(): Promise<unknown>;
+    mSet(values: Record<string, string>): Promise<unknown>;
+    exec(): Promise<unknown[]>;
     unwatch(): Promise<unknown>;
   }>;
 };
@@ -43,7 +44,7 @@ export async function postToday(
     client?: {
       submitCustomPost(
         options: Parameters<typeof reddit.submitCustomPost>[0]
-      ): Promise<Pick<Post, 'id'>>;
+      ): Promise<Pick<Post, 'id' | 'delete'>>;
       submitComment(
         options: Parameters<typeof reddit.submitComment>[0]
       ): Promise<Pick<Comment, 'id' | 'distinguish'>>;
@@ -81,10 +82,27 @@ export async function postToday(
         textFallback: { text: howTo },
       });
       postId = post.id;
-      await store.mSet({
+      const deleted = redisKeys.postDeleted(postId);
+      const registration = await store.watch(lease, deleted);
+      const [owner, wasDeleted] = await Promise.all([
+        store.get(lease),
+        store.get(deleted),
+      ]);
+      if (owner !== token || wasDeleted) {
+        await registration.unwatch();
+        if (!wasDeleted) await post.delete();
+        return { status: 'busy' };
+      }
+      await registration.multi();
+      await registration.mSet({
         [redisKeys.post(date)]: postId,
         [redisKeys.postDate(postId)]: date,
       });
+      const [registered] = await registration.exec();
+      if (registered !== 'OK') {
+        if (!(await store.get(deleted))) await post.delete();
+        return { status: 'busy' };
+      }
     }
 
     const guideKey = redisKeys.guide(postId);
