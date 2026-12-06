@@ -4,9 +4,9 @@
 
 ## How to play
 
-Drag a path across the 5×5 number grid from the start cell to the summit. Add the numbers on your trail, including the start and summit: the sum must match the day's target exactly. Any valid trail clears the day, but the fewer players who find your trail, the higher your rarity score. The first player to find a trail is credited as its discoverer for the day.
+Drag a path across the 5×5 number grid from the start cell to the summit. Move up, down, left, or right without revisiting a cell. Add the numbers on your trail, including the start and summit: the sum must match the day's target exactly. Any valid trail clears the day, but the fewer players who find your trail, the higher your rarity score. The first player to find a trail is credited as its discoverer for the day.
 
-**Development status: skeleton.** The demo uses one fixed sample puzzle. Start the trail, drag over cells (or toggle them with the keyboard) and watch the running sum. “Preview result” shows example rarity, discoverer, streak and heatmap data regardless of which cells you select. No path validation, scoring, daily generation, posting or storage is active.
+**Development status:** The client generates the same solvable puzzle for everyone on a given UTC date. Start the trail, drag over cells (or toggle them with the keyboard) and watch the running sum. “Preview result” still shows example rarity, discoverer, streak and heatmap data regardless of which cells you select. Server submission, scoring, posting and storage are not active.
 
 ## Local development
 

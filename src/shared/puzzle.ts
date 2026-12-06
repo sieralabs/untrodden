@@ -1,4 +1,13 @@
+import { seededRandom } from './rng.ts';
 import type { Cell, Puzzle } from './types.ts';
+
+const size = 5;
+const directions = [
+  { row: -1, col: 0 },
+  { row: 1, col: 0 },
+  { row: 0, col: -1 },
+  { row: 0, col: 1 },
+] as const;
 
 export const samplePuzzle: Puzzle = {
   date: '2026-12-06',
@@ -14,12 +23,93 @@ export const samplePuzzle: Puzzle = {
   target: 29,
 };
 
-export function generate(_date: string): Puzzle {
-  throw new Error('Puzzle generation not implemented');
+export function generate(date: string): Puzzle {
+  const random = seededRandom(date);
+  const grid = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => 1 + Math.floor(random() * 9))
+  );
+  const start = { row: 0, col: 0 };
+  const summit = { row: size - 1, col: size - 1 };
+  let { row, col } = start;
+  let target = grid[row]![col]!;
+  while (row !== summit.row || col !== summit.col) {
+    if (col === summit.col || (row < summit.row && random() < 0.5)) {
+      row++;
+    } else {
+      col++;
+    }
+    target += grid[row]![col]!;
+  }
+
+  return { date, grid, start, summit, target };
 }
 
-export function countPaths(_puzzle: Puzzle): number {
-  throw new Error('Path counting not implemented');
+function sameCell(a: Cell, b: Cell): boolean {
+  return a.row === b.row && a.col === b.col;
+}
+
+function cellValue(puzzle: Puzzle, { row, col }: Cell): number | undefined {
+  return puzzle.grid[row]?.[col];
+}
+
+export function countPaths(puzzle: Puzzle): number {
+  const visited = new Set<string>();
+
+  function visit(cell: Cell, sum: number): number {
+    const value = cellValue(puzzle, cell);
+    if (value === undefined) return 0;
+    const key = pathKey([cell]);
+    if (visited.has(key)) return 0;
+
+    const nextSum = sum + value;
+    if (sameCell(cell, puzzle.summit)) {
+      return Number(nextSum === puzzle.target);
+    }
+
+    visited.add(key);
+    let count = 0;
+    for (const { row, col } of directions) {
+      count += visit({ row: cell.row + row, col: cell.col + col }, nextSum);
+    }
+    visited.delete(key);
+    return count;
+  }
+
+  return visit(puzzle.start, 0);
+}
+
+export function validatePath(puzzle: Puzzle, path: readonly Cell[]): boolean {
+  const first = path[0];
+  const last = path.at(-1);
+  if (
+    !first ||
+    !last ||
+    !sameCell(first, puzzle.start) ||
+    !sameCell(last, puzzle.summit)
+  ) {
+    return false;
+  }
+
+  const visited = new Set<string>();
+  let sum = 0;
+  let previous: Cell | undefined;
+  for (const cell of path) {
+    const { row, col } = cell;
+    if (!Number.isInteger(row) || !Number.isInteger(col)) return false;
+    const value = cellValue(puzzle, cell);
+    const key = pathKey([cell]);
+    if (value === undefined || visited.has(key)) return false;
+    if (
+      previous &&
+      Math.abs(row - previous.row) + Math.abs(col - previous.col) !== 1
+    ) {
+      return false;
+    }
+    visited.add(key);
+    sum += value;
+    previous = cell;
+  }
+  return sum === puzzle.target;
 }
 
 export function pathKey(path: readonly Cell[]): string {
