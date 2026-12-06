@@ -123,6 +123,7 @@ export function createGameStore(redis: RedisStorage) {
     ]);
     const state = read<RunState>(attempt);
     const result = read<LockResult>(saved) ?? null;
+    const hintPath = (read<HintClaim>(hint) ?? state?.hint)?.path;
     return {
       elapsedMs: result
         ? (result.elapsedMs ?? null)
@@ -130,6 +131,7 @@ export function createGameStore(redis: RedisStorage) {
           ? elapsed(state, now)
           : null,
       hinted: Boolean(result?.hinted || state?.hinted || hint),
+      ...(!result && hintPath !== undefined ? { hintPath } : {}),
       result,
     };
   }

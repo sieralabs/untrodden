@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { generate } from '../shared/puzzle.ts';
+import { generate, pathKey } from '../shared/puzzle.ts';
 import { createApp } from './app.ts';
 import { createGameStore } from './redis.ts';
 import { MemoryRedis } from './test-redis.ts';
@@ -200,8 +200,16 @@ await test(
           return Response.json({
             elapsedMs: init?.method === 'POST' || readCommittedTimer ? 0 : null,
             hinted: init?.method === 'POST' && savedHint,
+            ...(savedHint ? { hintPath: pathKey(solution.slice(0, 2)) } : {}),
             result: null,
           });
+        }
+        if (url === '/api/hint') {
+          assert.deepEqual(JSON.parse(String(init?.body)), {
+            date: servedDate,
+            path: solution.slice(0, 2),
+          });
+          return Response.json(solution[2]);
         }
         if (url === '/api/lock') {
           lockRequests++;
@@ -427,6 +435,9 @@ await test(
     board.dispatchEvent(new dom.window.PointerEvent('pointerup', shifted));
     assert.equal(cell(1, 1).getAttribute('aria-pressed'), 'false');
     boardOffset = 0;
+    assert.equal(button('Replay hint').disabled, false);
+    button('Replay hint').click();
+    await until(() => cell(solution[2]!.row, solution[2]!.col).dataset.hinted === 'true');
 
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
     await until(() => !!button('Archive'));

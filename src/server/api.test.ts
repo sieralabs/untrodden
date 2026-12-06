@@ -246,6 +246,8 @@ await test('deleting and replacing a post preserves the daily hint claim and ran
   await redis.set(redisKeys.post(date), 't3_replacement');
   await redis.set(redisKeys.postDate('t3_replacement'), date);
   await start(alice);
+  const run = await app(alice).request(`/api/run?date=${date}`);
+  assert.equal((await run.json()).hintPath, pathKey(trail.slice(0, 8)));
   assert.equal((await hint(7)).status, 409);
   const replay = await hint(8);
   assert.equal(replay.status, 200);

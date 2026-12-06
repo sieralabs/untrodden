@@ -3,7 +3,7 @@ import { context } from '@devvit/web/client';
 import { pathKey, validatePath } from '../shared/puzzle.ts';
 import { trailRules } from '../shared/rules.ts';
 import { formatDuration } from '../shared/time.ts';
-import type { Cell, DayStats, LockResult, Puzzle } from '../shared/types.ts';
+import type { Cell, DailyRun, DayStats, LockResult, Puzzle } from '../shared/types.ts';
 import {
   ApiError,
   getHint,
@@ -50,6 +50,7 @@ export function App() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [timerError, setTimerError] = useState('');
   const [hintUsed, setHintUsed] = useState(false);
+  const [hintPath, setHintPath] = useState<string | null>(null);
   const [hint, setHint] = useState<Cell | null>(null);
   const [hintError, setHintError] = useState('');
   const [hinting, setHinting] = useState(false);
@@ -110,7 +111,7 @@ export function App() {
         if (!active) return;
         if (run.elapsedMs !== null)
           setStartedAt((previous) => previous ?? Date.now() - run.elapsedMs!);
-        if (run.hinted) setHintUsed(true);
+        rememberHint(run);
         if (run.result) {
           setResult(run.result);
           void refreshStats(dailyDate);
@@ -121,6 +122,11 @@ export function App() {
       active = false;
     };
   }, [dailyDate, postDate]);
+
+  function rememberHint(run: DailyRun) {
+    if (run.hinted) setHintUsed(true);
+    if (run.hintPath !== undefined) setHintPath(run.hintPath);
+  }
 
   async function refreshStats(date: string) {
     const request = ++statsRequest.current;
@@ -172,7 +178,7 @@ export function App() {
           if (cause instanceof ApiError && cause.status === 409) throw cause;
           return null;
         });
-        if (run?.hinted) setHintUsed(true);
+        if (run) rememberHint(run);
         if (run?.elapsedMs == null) {
           setTimerError(
             'Your time wasn’t recorded. Retry locking or reset your trail.'
@@ -223,6 +229,7 @@ export function App() {
   const board = practice ?? puzzle;
   const path = practice ? practicePath : dailyPath;
   const valid = board ? validatePath(board, path) : false;
+  const canReplayHint = hintPath !== null && hintPath === pathKey(path);
 
   function changePath(next: readonly Cell[]) {
     if (practice) {
@@ -254,8 +261,7 @@ export function App() {
           return getRun(puzzle.date);
         })
         .then((run): TimerStart => {
-          if (run.hinted && startRequest.current === request)
-            setHintUsed(true);
+          if (startRequest.current === request) rememberHint(run);
           if (run.elapsedMs === null) return 'failed';
           if (startRequest.current === request)
             setStartedAt(Date.now() - run.elapsedMs);
@@ -279,13 +285,14 @@ export function App() {
   }
 
   async function requestHint() {
-    if (!puzzle || practice || hintUsed || hinting || valid || !path.length)
+    if (!puzzle || practice || (hintUsed && !canReplayHint) || hinting || valid || !path.length)
       return;
     setHinting(true);
     setHintError('');
     try {
       setHint(await getHint(puzzle.date, path));
       setHintUsed(true);
+      setHintPath(pathKey(path));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
         setHintUsed(true);
@@ -341,6 +348,7 @@ export function App() {
     startFailed.current = false;
     setTimerError('');
     setHintUsed(false);
+    setHintPath(null);
     setHint(null);
     setHintError('');
     setResult(null);
@@ -622,11 +630,15 @@ export function App() {
                   <button
                     className="text-button"
                     disabled={
-                      locking || hinting || hintUsed || valid || !path.length
+                      locking || hinting || (hintUsed && !canReplayHint) || valid || !path.length
                     }
                     onClick={() => void requestHint()}
                   >
-                    {hinting ? 'Checking…' : hintUsed ? 'Hint used' : 'Hint'}
+                    {hinting
+                      ? 'Checking…'
+                      : canReplayHint
+                        ? 'Replay hint'
+                        : hintUsed ? 'Hint used' : 'Hint'}
                   </button>
                 )}
               </>
