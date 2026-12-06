@@ -70,7 +70,7 @@ type RunChange =
 
 type LockOutcome =
   | { status: 'locked'; result: LockResult; created: boolean }
-  | { status: 'day_changed' | 'busy' };
+  | { status: 'day_changed' | 'timer_pending' | 'busy' };
 
 function read<T>(value: string | null | undefined): T | undefined {
   return value == null ? undefined : (JSON.parse(value) as T);
@@ -308,6 +308,8 @@ export function createGameStore(redis: RedisStorage) {
         };
         const state = read<RunState>(attemptState);
         if (state) {
+          if (state.started !== null && state.started > now)
+            return { status: 'timer_pending' };
           const time = elapsed(state, now);
           if (time !== null) {
             result.elapsedMs = time;

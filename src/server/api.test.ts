@@ -180,6 +180,19 @@ await test('hint readback survives a timer write after a missing acknowledgement
   assert.equal(watch.mock.callCount(), 2);
 });
 
+await test('a lock received before its timer started does not save a zero-time rank', async () => {
+  const { store, board, redis } = await fixture();
+  const now = new Date(`${date}T12:00:00Z`).getTime();
+  assert.equal((await store.updateRun(date, alice.id, now)).status, 'started');
+  assert.deepEqual(await store.lock(board, alice, trail, now - 1), {
+    status: 'timer_pending',
+  });
+  assert.equal(await store.savedLock(date, alice.id), undefined);
+  assert.equal(await redis.zRank(redisKeys.leaderboard(date), alice.id), undefined);
+  const retry = await store.lock(board, alice, trail, now + 1000);
+  assert.equal(retry.status === 'locked' && retry.result.elapsedMs, 1000);
+});
+
 await test('the leaderboard limits entries to ten and returns the player rank separately', async () => {
   const { app, submit, advance, result } = await fixture();
   for (let i = 1; i <= 11; i++) {

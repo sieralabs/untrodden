@@ -180,6 +180,10 @@ export function App() {
         await beginTrail(true);
         return;
       }
+      if (cause instanceof ApiError && cause.status === 425) {
+        setTimerError(cause.message);
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message

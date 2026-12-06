@@ -241,6 +241,11 @@ export function createApi({
       return request.json(lock.result);
     }
     if (lock.status === 'day_changed') return request.json(dayChanged, 409);
+    if (lock.status === 'timer_pending')
+      return request.json(
+        { error: 'Your timer is not ready. Please try again.' },
+        425
+      );
     return request.json(
       { error: 'Trail locking is busy. Please retry.' },
       503,
