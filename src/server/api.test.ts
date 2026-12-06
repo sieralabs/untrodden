@@ -6,6 +6,7 @@ import type { ApiDependencies } from './api.ts';
 import { createApp } from './app.ts';
 import { createGameStore, redisKeys } from './redis.ts';
 import { MemoryRedis } from './test-redis.ts';
+import { createTriggers } from './triggers.ts';
 
 const date = '2026-12-06';
 const alice = { id: 't2_alice', username: 'alice' };
@@ -165,7 +166,7 @@ await test('hint readback survives a timer write after a missing acknowledgement
   redis.omitMSetReply = true;
   const get = redis.get.bind(redis);
   const watch = context.mock.method(redis, 'watch');
-  const key = redisKeys.run(date, alice.id);
+  const key = redisKeys.hint(date, alice.id);
   let wroteStart = false;
   context.mock.method(redis, 'get', async (name: string) => {
     if (name === key && !wroteStart) {
@@ -218,6 +219,39 @@ await test('lock requires a timer even if a hint has already been used', async (
   const receipt = await result(submit(alice));
   assert.equal(receipt.elapsedMs, 0);
   assert.equal(receipt.hinted, true);
+});
+
+await test('deleting and replacing a post preserves the daily hint claim and rank exclusion', async () => {
+  const { app, redis, result, start, submit, useDay } = await fixture();
+  const post = 't3_original';
+  await redis.set(redisKeys.post(date), post);
+  await redis.set(redisKeys.postDate(post), date);
+  const hint = (length: number) =>
+    app(alice).request('/api/hint', {
+      method: 'POST',
+      body: JSON.stringify({ date, path: trail.slice(0, length) }),
+    });
+  await start(alice);
+  const firstHint = await hint(8);
+  assert.equal(firstHint.status, 200);
+  const cell = await firstHint.json();
+  const deleted = await createTriggers(redis).request('/on-post-delete', {
+    method: 'POST',
+    body: JSON.stringify({ postId: post }),
+  });
+  assert.deepEqual(await deleted.json(), { status: 'cleaned' });
+  assert.equal(await redis.get(redisKeys.run(date, alice.id)), undefined);
+  await useDay(date);
+  await redis.set(redisKeys.post(date), 't3_replacement');
+  await redis.set(redisKeys.postDate('t3_replacement'), date);
+  await start(alice);
+  assert.equal((await hint(7)).status, 409);
+  const replay = await hint(8);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), cell);
+  assert.equal((await result(submit(alice))).hinted, true);
+  const ranking = await app(alice).request('/api/leaderboard');
+  assert.deepEqual(await ranking.json(), { entries: [], ownRank: null });
 });
 
 await test('an unrelated timer start does not invalidate a lock transaction', async (context) => {

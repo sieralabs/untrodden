@@ -18,8 +18,8 @@ export class MemoryRedis implements RedisStorage {
     return this.data.get(key);
   }
 
-  async set(key: string, value: string, { nx }: { nx: true }) {
-    if (nx && this.data.has(key)) return '';
+  async set(key: string, value: string, options?: { nx?: boolean; expiration?: Date }) {
+    if (options?.nx && this.data.has(key)) return '';
     this.write(key, value);
     return 'OK';
   }
@@ -30,6 +30,23 @@ export class MemoryRedis implements RedisStorage {
 
   hGetAll(key: string) {
     return Object.fromEntries(this.hashes.get(key) ?? []);
+  }
+
+  async hKeys(key: string) {
+    return Object.keys(this.hGetAll(key));
+  }
+
+  async hDel(key: string, fields: string[]) {
+    return fields.filter((field) => this.hashes.get(key)?.delete(field)).length;
+  }
+
+  async del(...keys: string[]) {
+    for (const key of keys) {
+      this.data.delete(key);
+      this.hashes.delete(key);
+      this.sorted.delete(key);
+      this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+    }
   }
 
   async zRange(key: string, start: number, stop: number) {
@@ -50,6 +67,7 @@ export class MemoryRedis implements RedisStorage {
     let writes: Record<string, string> | undefined;
     let hashWrite: { key: string; fields: Record<string, string> } | undefined;
     let rankWrite: { key: string; member: string; score: number } | undefined;
+    let deletes: string[] | undefined;
     return {
       async multi() {},
       async mSet(values: Record<string, string>) {
@@ -59,20 +77,28 @@ export class MemoryRedis implements RedisStorage {
         hashWrite = { key, fields };
       },
       async expire() {},
+      async del(...keys: string[]) {
+        deletes = keys;
+      },
+      async unwatch() {},
       async zAdd(key: string, entry: { member: string; score: number }) {
         rankWrite = { key, ...entry };
       },
       exec: async () => {
-        if (!writes) throw new Error('No queued writes');
         if (
           keys.some((key, index) => this.versions.get(key) !== snapshot[index])
         ) {
           this.conflicts++;
-          return this.abortWithNull ? null : [];
+          return this.abortWithNull && !deletes ? null : [];
         }
-        for (const [key, value] of Object.entries(writes))
+        if (!writes && !deletes) throw new Error('No queued writes');
+        for (const [key, value] of Object.entries(writes ?? {}))
           this.write(key, value);
-        if (!hashWrite) return ['OK'];
+        if (deletes) {
+          await this.del(...deletes);
+          return ['OK'];
+        }
+        if (!hashWrite) return this.omitMSetReply ? [] : ['OK'];
         const { key, fields } = hashWrite;
         const hash = this.hashes.get(key) ?? new Map<string, string>();
         const added = Object.keys(fields).filter(

@@ -1,8 +1,9 @@
 import { EventSource } from '@devvit/protos/json/devvit/events/v1alpha/events.js';
 import { redis } from '@devvit/web/server';
 import { Hono } from 'hono';
+import { dayMs } from '../shared/time.ts';
 import { getGuide } from './daily-post.ts';
-import { redisKeys } from './redis.ts';
+import { legacyHint, redisKeys } from './redis.ts';
 
 function thingId(value: unknown, prefix: 't1' | 't3') {
   if (typeof value !== 'string') return;
@@ -17,11 +18,13 @@ function field(body: unknown, key: string) {
 }
 
 export function createTriggers(
-  store: Pick<typeof redis, 'get' | 'set' | 'del' | 'hKeys' | 'hDel'> & {
+  store: Pick<typeof redis, 'get' | 'mGet' | 'set' | 'del' | 'hKeys' | 'hDel'> & {
     watch(...keys: string[]): Promise<{
       multi(): Promise<void>;
       del(...keys: string[]): Promise<unknown>;
-      exec(): Promise<unknown[]>;
+      mSet(values: Record<string, string>): Promise<unknown>;
+      expire(key: string, seconds: number): Promise<unknown>;
+      exec(): Promise<unknown[] | null>;
       unwatch(): Promise<unknown>;
     }>;
   } = redis
@@ -65,7 +68,25 @@ export function createTriggers(
         ...(await store.hKeys(participantsKey)),
         ...(await store.hKeys(runParticipantsKey)),
       ]);
+      const players = [...participants];
+      const runKeys = players.map((userId) => redisKeys.run(date, userId));
+      const hintKeys = players.map((userId) => redisKeys.hint(date, userId));
+      const previous = players.length
+        ? await store.mGet([...runKeys, ...hintKeys])
+        : [];
+      const migrated = Object.fromEntries(
+        hintKeys.flatMap((key, index) => {
+          const claim =
+            !previous[players.length + index] && legacyHint(previous[index]);
+          return claim ? [[key, claim]] : [];
+        })
+      );
       await transaction.multi();
+      if (Object.keys(migrated).length) {
+        await transaction.mSet(migrated);
+        for (const key of Object.keys(migrated))
+          await transaction.expire(key, (2 * dayMs) / 1000);
+      }
       await transaction.del(
         ...postKeys,
         dayPost,
@@ -76,12 +97,10 @@ export function createTriggers(
         redisKeys.leaderboard(date),
         participantsKey,
         runParticipantsKey,
-        ...[...participants].flatMap((userId) => [
-          redisKeys.user(date, userId),
-          redisKeys.run(date, userId),
-        ])
+        ...players.map((userId) => redisKeys.user(date, userId)),
+        ...runKeys
       );
-      if ((await transaction.exec()).length > 0) {
+      if ((await transaction.exec())?.length) {
         return context.json({ status: 'cleaned' });
       }
     }
@@ -112,7 +131,7 @@ export function createTriggers(
       }
       await transaction.multi();
       await transaction.del(guideKey);
-      if ((await transaction.exec()).length > 0) {
+      if ((await transaction.exec())?.length) {
         guideRemoved = true;
         break;
       }

@@ -66,6 +66,7 @@ function memoryStore(mSetReply: unknown[] = ['OK']) {
         async mSet(entries: Record<string, string>) {
           toSet = entries;
         },
+        async expire() {},
         async hSet(key: string, fields: Record<string, string>) {
           toHash = [key, fields];
         },
@@ -77,7 +78,7 @@ function memoryStore(mSetReply: unknown[] = ['OK']) {
           }
           if (toSet) {
             await mSet(toSet);
-            return mSetReply;
+            if (!toDelete.length) return mSetReply;
           }
           if (toHash) return [await store.hSet(...toHash)];
           await del(...toDelete);
@@ -339,6 +340,10 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     redisKeys.run(date, unfinishedPlayer),
   ];
   await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
+  await store.mSet({
+    [redisKeys.run(date, userId)]: JSON.stringify({ started: 1, hinted: true }),
+    [redisKeys.run(date, unfinishedPlayer)]: JSON.stringify({ started: 2 }),
+  });
   await store.hSet(redisKeys.participants(date), {
     [userId]: '1',
   });
@@ -375,6 +380,7 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
   }
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), []);
   assert.deepEqual(await store.hKeys(redisKeys.runParticipants(date)), []);
+  assert.equal(await store.get(redisKeys.hint(date, userId)), '{}');
   assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
   assert.equal(await store.get(redisKeys.streak(userId)), '3');
   assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
