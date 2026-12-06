@@ -6,6 +6,7 @@ export class MemoryRedis implements RedisStorage {
   private sorted = new Map<string, Map<string, number>>();
   private versions = new Map<string, number>();
   abortWithNull = false;
+  omitMSetReply = false;
   conflicts = 0;
 
   private write(key: string, value: string) {
@@ -88,7 +89,7 @@ export class MemoryRedis implements RedisStorage {
           this.sorted.set(key, sorted);
           this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
         }
-        return ['OK', added];
+        return this.omitMSetReply ? [added] : ['OK', added];
       },
       async discard() {},
     };

@@ -296,6 +296,10 @@ h2 {
   outline: 3px solid #a06b28;
   outline-offset: -4px;
 }
+.play-toolbar [data-awaiting-start='true'] {
+  color: var(--forest);
+  font-weight: bold;
+}
 .trail-meter {
   display: flex;
   align-items: center;
@@ -381,6 +385,15 @@ h2 {
 .cell[data-landmark='start'] {
   border: 2px solid var(--forest);
   background: #e1e8d5;
+}
+.cell[data-awaiting-start='true'] {
+  box-shadow: inset 0 0 0 2px var(--forest);
+  animation: start-pulse 1s ease-in-out 3;
+}
+@keyframes start-pulse {
+  50% {
+    box-shadow: inset 0 0 0 4px var(--forest);
+  }
 }
 .cell[data-landmark='summit'] {
   border: 2px solid var(--rust);
@@ -1221,7 +1234,8 @@ h2 {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cell[data-rejected='true'] {
+  .cell[data-rejected='true'],
+  .cell[data-awaiting-start='true'] {
     animation: none;
   }
   * {

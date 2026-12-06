@@ -374,10 +374,26 @@ export function App() {
               nobody else took<span className="rust">.</span>
             </h1>
             <p className="lede">
-              One grid. A thousand possibilities.
-              <br />
-              The less traveled your trail, the more it’s worth.
+              Go from START to SUMMIT and add up to {puzzle.target}.
             </p>
+          </div>
+          <div className="start-actions">
+            <button className="action" onClick={() => void beginTrail()}>
+              {result ? 'Open daily trail' : 'Play'}
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button
+              className="text-button"
+              onClick={() => setScreen('archive')}
+            >
+              Archive
+            </button>
+            <button
+              className="text-button"
+              onClick={() => openRankings('start')}
+            >
+              Rankings
+            </button>
           </div>
           <TrailArt />
           <div className="expedition-ticket">
@@ -410,24 +426,6 @@ export function App() {
               ))}
             </ol>
           </section>
-          <div className="start-actions">
-            <button className="action" onClick={() => void beginTrail()}>
-              {result ? 'Open daily trail' : 'Start trail'}
-              <span aria-hidden="true">↗</span>
-            </button>
-            <button
-              className="text-button"
-              onClick={() => setScreen('archive')}
-            >
-              Archive
-            </button>
-            <button
-              className="text-button"
-              onClick={() => openRankings('start')}
-            >
-              Rankings
-            </button>
-          </div>
           {error && (
             <p className="error" role="alert">
               {error}

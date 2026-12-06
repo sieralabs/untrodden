@@ -154,12 +154,15 @@ export function Grid({
           id="grid-help"
           role="status"
           data-rejected={Boolean(feedback || hintError)}
+          data-awaiting-start={!path.length && !feedback && !hint && !hintError}
         >
           {feedback?.message ??
             (hintError ||
               (hint
                 ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
-                : 'Drag or tap neighboring cells.'))}
+                : path.length
+                  ? 'Drag or tap neighboring cells.'
+                  : 'Tap START, then drag to SUMMIT.'))}
         </p>
         {toolbar}
       </div>
@@ -216,6 +219,7 @@ export function Grid({
                   key={cell}
                   className="cell"
                   data-cell={cell}
+                  data-awaiting-start={(isStart && !path.length) || undefined}
                   data-rejected={feedback?.cell === cell || undefined}
                   data-hinted={(hint?.row === r && hint.col === c) || undefined}
                   data-landmark={

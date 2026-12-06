@@ -268,6 +268,19 @@ await test('stats do not reveal winning trails to viewers who have not locked th
   assert.deepEqual((await stats(date)).pathCounts, { [pathKey(trail)]: 1 });
 });
 
+await test('a committed lock succeeds when Redis omits the MSET acknowledgement', async () => {
+  const { redis, result, stats, store, submit } = await fixture();
+  redis.omitMSetReply = true;
+  const receipt = await result(submit(alice));
+  assert.deepEqual(await store.savedLock(date, alice.id), receipt);
+  assert.equal(receipt.pathKey, pathKey(trail));
+  assert.deepEqual(await result(submit(alice)), receipt);
+  assert.equal((await stats()).totalSolves, 1);
+  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+    [alice.id]: '1',
+  });
+});
+
 await test('lock scores against recorded solves, credits the original discoverer, and replays the same result', async () => {
   const { result, stats, submit } = await fixture();
   const initial = await result(submit(alice));
