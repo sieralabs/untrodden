@@ -156,6 +156,8 @@ await test(
     let expiredSubmission = false;
     let expiredTimer = false;
     let failNextToday = false;
+    let loseTimerConfirmation = false;
+    let readCommittedTimer = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -184,10 +186,12 @@ await test(
                 { error: 'The daily puzzle has changed.' },
                 { status: 409 }
               );
+            if (loseTimerConfirmation)
+              return Response.json({}, { status: 503 });
             if (failStart) return Response.json({}, { status: 503 });
           }
           return Response.json({
-            elapsedMs: init?.method === 'POST' ? 0 : null,
+            elapsedMs: init?.method === 'POST' || readCommittedTimer ? 0 : null,
             hinted: init?.method === 'POST' && savedHint,
             result: null,
           });
@@ -714,10 +718,21 @@ await test(
     // A lock refusal on a dated post closes it instead of swapping its trail.
     expiredTimer = false;
     postData.date = '2026-12-10';
+    loseTimerConfirmation = true;
     for (const { row, col } of solution) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
+    button('Lock trail').click();
+    await until(() =>
+      document.body.textContent!.includes('Your time wasn’t recorded')
+    );
+    assert.equal(lockRequests, locksBeforeTimerRollover);
+    assert.equal(
+      document.querySelectorAll('[aria-pressed="true"]').length,
+      solution.length
+    );
+    readCommittedTimer = true;
     serverDateOverride = '2026-12-11';
     failNextToday = true;
     button('Lock trail').click();

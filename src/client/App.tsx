@@ -163,10 +163,20 @@ export function App() {
         return;
       }
       if (timer === 'failed') {
-        setTimerError(
-          'Your time wasn’t recorded. Reset your trail to try again.'
-        );
-        return;
+        const run = await getRun(puzzle.date).catch((cause) => {
+          if (cause instanceof ApiError && cause.status === 409) throw cause;
+          return null;
+        });
+        if (run?.hinted) setHintUsed(true);
+        if (run?.elapsedMs == null) {
+          setTimerError(
+            'Your time wasn’t recorded. Retry locking or reset your trail.'
+          );
+          return;
+        }
+        setStartedAt(Date.now() - run.elapsedMs);
+        startRequest.current = Promise.resolve('recorded');
+        startFailed.current = false;
       }
       const locked = await lockTrail(puzzle.date, path);
       if (
