@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatDuration } from '../shared/time.ts';
 import type { LockResult, Puzzle } from '../shared/types.ts';
 import { copyResult, resultSummary } from './result-copy.ts';
 
@@ -69,6 +70,14 @@ export function ResultCard({
             {result.pathCount} of {result.totalSolves.toLocaleString()}{' '}
             {result.totalSolves === 1 ? 'solver' : 'solvers'} took your trail
           </p>
+          {(result.elapsedMs !== undefined || result.hinted) && (
+            <p className="run-result">
+              {result.elapsedMs !== undefined &&
+                `Time ${formatDuration(result.elapsedMs)}`}
+              {result.hinted &&
+                (result.elapsedMs !== undefined ? ' · Hint used' : 'Hint used')}
+            </p>
+          )}
         </div>
         <div
           className="mini-trail"

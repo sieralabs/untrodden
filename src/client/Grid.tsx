@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import type { Cell, Puzzle } from '../shared/types.ts';
 import { meterMessage, visitCell } from './trail-input.ts';
 
@@ -31,11 +31,17 @@ export function Grid({
   path,
   onChange,
   disabled,
+  toolbar,
+  hint,
+  hintError,
 }: {
   puzzle: Puzzle;
   path: readonly Cell[];
   onChange: (path: readonly Cell[]) => void;
   disabled: boolean;
+  toolbar: ReactNode;
+  hint: Cell | null;
+  hintError: string;
 }) {
   const selected = path.map(({ row, col }) => `${row},${col}`);
   const pendingPath = useRef(path);
@@ -143,6 +149,20 @@ export function Grid({
 
   return (
     <>
+      <div className="play-toolbar">
+        <p
+          id="grid-help"
+          role="status"
+          data-rejected={Boolean(feedback || hintError)}
+        >
+          {feedback?.message ??
+            (hintError ||
+              (hint
+                ? `Try row ${hint.row + 1}, column ${hint.col + 1}.`
+                : 'Drag or tap neighboring cells.'))}
+        </p>
+        {toolbar}
+      </div>
       <div className="trail-meter">
         <div>
           <span className="eyebrow">Your sum</span>
@@ -197,6 +217,7 @@ export function Grid({
                   className="cell"
                   data-cell={cell}
                   data-rejected={feedback?.cell === cell || undefined}
+                  data-hinted={(hint?.row === r && hint.col === c) || undefined}
                   data-landmark={
                     isStart ? 'start' : isSummit ? 'summit' : undefined
                   }
@@ -225,15 +246,19 @@ export function Grid({
         </div>
       </div>
       <div className="grid-tools">
-        <p id="grid-help" role="status" data-rejected={Boolean(feedback)}>
-          {feedback?.message ?? 'Drag or tap adjacent cells. Retrace to undo.'}
-        </p>
         <button
           className="text-button"
           disabled={disabled || !path.length}
           onClick={() => changePath([])}
         >
           Reset trail ↺
+        </button>
+        <button
+          className="text-button"
+          disabled={disabled || path.length <= 1}
+          onClick={() => changePath(pendingPath.current.slice(0, -1))}
+        >
+          Undo
         </button>
       </div>
     </>

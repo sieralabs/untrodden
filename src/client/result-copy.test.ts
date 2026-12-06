@@ -18,4 +18,8 @@ await test('shared results omit the solution and include a post link only when k
     text + '\nhttps://www.reddit.com/comments/abc'
   );
   assert.equal(resultSummary(result, 't1_abc'), text);
+  assert.equal(
+    resultSummary({ ...result, elapsedMs: 75_000, hinted: true }),
+    text + '\nTime: 01:15\nHint used'
+  );
 });

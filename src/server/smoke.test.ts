@@ -172,6 +172,13 @@ await test(
             date: servedDate,
           });
         }
+        if (url.startsWith('/api/run?date=')) {
+          return Response.json({
+            elapsedMs: init?.method === 'POST' ? 0 : null,
+            hinted: false,
+            result: null,
+          });
+        }
         if (url === '/api/lock') {
           lockRequests++;
           assert.equal(init?.method, 'POST');
