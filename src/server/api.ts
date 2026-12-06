@@ -55,10 +55,7 @@ function isCell(value: unknown): value is Cell {
   );
 }
 
-function parsePath(
-  body: unknown,
-  allowEmpty = false
-): { date: string; path: Cell[] } | undefined {
+function parsePath(body: unknown): { date: string; path: Cell[] } | undefined {
   if (
     typeof body !== 'object' ||
     body === null ||
@@ -67,7 +64,7 @@ function parsePath(
     !datePattern.test(body.date) ||
     !('path' in body) ||
     !Array.isArray(body.path) ||
-    (!allowEmpty && body.path.length === 0) ||
+    body.path.length === 0 ||
     body.path.length > 25 ||
     !body.path.every(isCell)
   ) {
@@ -156,11 +153,13 @@ export function createApi({
     const actor = await player();
     if (!actor) return request.json({ error: 'Sign in to use a hint.' }, 401);
     const submission = parsePath(
-      await request.req.json<unknown>().catch(() => undefined),
-      true
+      await request.req.json<unknown>().catch(() => undefined)
     );
     if (!submission)
-      return request.json({ error: 'Send the current trail.' }, 400);
+      return request.json(
+        { error: 'Select Start before asking for a hint.' },
+        400
+      );
     if (submission.date !== date) return request.json(dayChanged, 409);
     const cell = nextHint(await store.puzzle(date), submission.path);
     if (!cell)

@@ -282,6 +282,7 @@ await test(
     );
     assert.equal(cell(0, 0).dataset.awaitingStart, 'true');
     assert.equal(button('Lock trail').disabled, true);
+    assert.equal(button('Hint').disabled, true);
 
     // Invalid starts and diagonals cannot enter the trail.
     cell(2, 2).click();

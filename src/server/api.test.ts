@@ -114,6 +114,7 @@ await test('hints continue the trail, cannot be spent twice, and exclude the dai
     });
   const run = `/api/run?date=${date}`;
   assert.equal((await app(alice).request(run, { method: 'POST' })).status, 200);
+  assert.equal((await hint([])).status, 400);
   assert.equal((await hint([trail[0]!, trail[2]!])).status, 422);
   const responses = await Promise.all([
     hint(trail.slice(0, 8)),

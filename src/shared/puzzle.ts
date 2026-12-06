@@ -120,7 +120,7 @@ export function nextHint(
   puzzle: Puzzle,
   path: readonly Cell[]
 ): Cell | undefined {
-  if (path.length === 0) return puzzle.start;
+  if (path.length === 0) return undefined;
   if (!sameCell(path[0]!, puzzle.start)) return undefined;
   const visited = new Set<string>();
   let sum = 0;

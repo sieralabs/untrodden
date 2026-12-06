@@ -205,7 +205,8 @@ export function App() {
   }
 
   async function requestHint() {
-    if (!puzzle || practice || hintUsed || hinting || valid) return;
+    if (!puzzle || practice || hintUsed || hinting || valid || !path.length)
+      return;
     setHinting(true);
     setHintError('');
     try {
@@ -540,7 +541,9 @@ export function App() {
                 {!practice && (
                   <button
                     className="text-button"
-                    disabled={locking || hinting || hintUsed || valid}
+                    disabled={
+                      locking || hinting || hintUsed || valid || !path.length
+                    }
                     onClick={() => void requestHint()}
                   >
                     {hinting ? 'Checking…' : hintUsed ? 'Hint used' : 'Hint'}
