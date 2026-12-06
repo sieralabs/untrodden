@@ -47,7 +47,7 @@ export async function postToday(
       ): Promise<Pick<Post, 'id' | 'delete'>>;
       submitComment(
         options: Parameters<typeof reddit.submitComment>[0]
-      ): Promise<Pick<Comment, 'id' | 'distinguish'>>;
+      ): Promise<Pick<Comment, 'id' | 'distinguish' | 'delete'>>;
       getCommentById(
         id: Comment['id']
       ): Promise<Pick<Comment, 'id' | 'distinguish'>>;
@@ -106,17 +106,46 @@ export async function postToday(
     }
 
     const guideKey = redisKeys.guide(postId);
+    const dayPost = redisKeys.post(date);
+    const saveGuide = async (next: Guide, previousId?: Guide['id']) => {
+      const transaction = await store.watch(lease, dayPost, guideKey);
+      const [owner, currentPost, currentGuide] = await Promise.all([
+        store.get(lease),
+        store.get(dayPost),
+        getGuide(store, postId),
+      ]);
+      if (
+        owner !== token ||
+        currentPost !== postId ||
+        currentGuide?.id !== previousId
+      ) {
+        await transaction.unwatch();
+        return false;
+      }
+      await transaction.multi();
+      await transaction.mSet({ [guideKey]: JSON.stringify(next) });
+      const [saved] = await transaction.exec();
+      return saved === 'OK';
+    };
+
     const guide = await getGuide(store, postId);
     if (!guide?.pinned) {
-      const comment = guide
-        ? await client.getCommentById(guide.id)
-        : await client.submitComment({ id: postId, text: howTo });
-      const id = comment.id;
-      if (!guide) {
-        await store.set(guideKey, JSON.stringify({ id, pinned: false }));
+      let comment;
+      if (guide) {
+        comment = await client.getCommentById(guide.id);
+      } else {
+        const submitted = await client.submitComment({
+          id: postId,
+          text: howTo,
+        });
+        if (!(await saveGuide({ id: submitted.id, pinned: false }))) {
+          await submitted.delete();
+          return { status: 'busy' };
+        }
+        comment = submitted;
       }
       await comment.distinguish(true);
-      await store.set(guideKey, JSON.stringify({ id, pinned: true }));
+      await saveGuide({ id: comment.id, pinned: true }, comment.id);
     }
 
     return { status: storedPost ? 'existing' : 'created', postId };

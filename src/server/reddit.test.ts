@@ -109,17 +109,21 @@ function postFixture() {
   const store = memoryStore();
   const distinguish = mock.fn(async (_sticky?: boolean) => {});
   const deletePost = mock.fn(async () => {});
-  const comment = { id: guideId, distinguish } as const;
+  const deleteComment = mock.fn(async () => {});
+  const comment = { id: guideId, distinguish, delete: deleteComment } as const;
   const client = {
     submitCustomPost: mock.fn(
       async () => ({ id: postId, delete: deletePost }) as const
     ),
-    submitComment: mock.fn(async () => comment),
+    submitComment: mock.fn(
+      async (): Promise<Omit<typeof comment, 'id'> & { id: `t1_${string}` }> =>
+        comment
+    ),
     getCommentById: mock.fn(async () => comment),
   };
   const now = () => new Date('2026-12-06T20:30:00-05:00');
   const post = () => postToday(subredditName, { store, client, now });
-  return { store, client, distinguish, post, deletePost };
+  return { store, client, distinguish, post, deletePost, deleteComment };
 }
 
 await test('the scheduled handler creates the UTC-day puzzle and pins a guide on the custom post', async () => {
@@ -204,6 +208,47 @@ await test('a post deleted before registration is not saved as the daily trail',
   assert.equal(await store.get(redisKeys.postDate(postId)), undefined);
   assert.equal(client.submitComment.mock.callCount(), 0);
   assert.equal(deletePost.mock.callCount(), 0);
+});
+
+await test('an expired publisher cannot overwrite a replacement guide', async () => {
+  const { store, client, distinguish, post, deleteComment } = postFixture();
+  const guideKey = redisKeys.guide(postId);
+  const replacement = JSON.stringify({ id: 't1_replacement', pinned: true });
+  client.submitComment.mock.mockImplementationOnce(async () => {
+    await store.set(redisKeys.postLease(date), 'new owner');
+    await store.set(guideKey, replacement);
+    return { id: guideId, distinguish, delete: deleteComment };
+  });
+
+  assert.deepEqual(await post(), { status: 'busy' });
+  assert.equal(await store.get(guideKey), replacement);
+  assert.equal(deleteComment.mock.callCount(), 1);
+  assert.equal(distinguish.mock.callCount(), 0);
+});
+
+await test('deleting a guide during pinning leaves the record clear for a retry', async () => {
+  const { store, client, distinguish, post, deleteComment } = postFixture();
+  const triggers = createTriggers(store);
+  distinguish.mock.mockImplementationOnce(async () => {
+    const response = await postJson(triggers, '/on-comment-delete', {
+      postId,
+      commentId: guideId,
+    });
+    assert.deepEqual(await response.json(), { status: 'cleaned' });
+  });
+
+  assert.deepEqual(await post(), { status: 'created', postId });
+  assert.equal(await store.get(redisKeys.guide(postId)), undefined);
+  client.submitComment.mock.mockImplementationOnce(async () => ({
+    id: 't1_replacement',
+    distinguish,
+    delete: deleteComment,
+  }));
+  assert.deepEqual(await post(), { status: 'existing', postId });
+  assert.equal(
+    await store.get(redisKeys.guide(postId)),
+    JSON.stringify({ id: 't1_replacement', pinned: true })
+  );
 });
 
 await test('an expired publisher deletes its unregistered post without overwriting a replacement', async () => {
@@ -328,6 +373,29 @@ await test('comment deletion cleans the matching share or guide, not scores or u
     commentId: 't1_untracked',
   });
   assert.deepEqual(await unrelated.json(), { status: 'ignored' });
+});
+
+await test('a delayed comment deletion cannot erase a replacement guide', async () => {
+  const { store, post } = postFixture();
+  await post();
+  const guideKey = redisKeys.guide(postId);
+  const replacement = JSON.stringify({ id: 't1_replacement', pinned: true });
+  const read = store.get;
+  const triggers = createTriggers(store);
+  const remove = () =>
+    postJson(triggers, '/on-comment-delete', { postId, commentId: guideId });
+  store.get = async (key) => {
+    const value = await read(key);
+    if (key === guideKey) {
+      store.get = read;
+      assert.deepEqual(await (await remove()).json(), { status: 'cleaned' });
+      await store.set(guideKey, replacement);
+    }
+    return value;
+  };
+
+  assert.deepEqual(await (await remove()).json(), { status: 'ignored' });
+  assert.equal(await store.get(guideKey), replacement);
 });
 
 await test('share replies as the player using their stored result rather than request data', async () => {

@@ -85,13 +85,26 @@ export function createTriggers(
       return context.json({ status: 'ignored' });
     }
 
-    const guide = await getGuide(store, postId);
-    if (guide?.id === commentId) {
-      await store.del(redisKeys.guide(postId));
+    const guideKey = redisKeys.guide(postId);
+    let guideRemoved = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const transaction = await store.watch(guideKey);
+      const guide = await getGuide(store, postId);
+      if (guide?.id !== commentId) {
+        await transaction.unwatch();
+        break;
+      }
+      await transaction.multi();
+      await transaction.del(guideKey);
+      if ((await transaction.exec()).length > 0) {
+        guideRemoved = true;
+        break;
+      }
+      if (attempt === 7) return context.json({ status: 'busy' }, 503);
     }
     const removed = await store.hDel(redisKeys.shares(postId), [commentId]);
     return context.json({
-      status: guide?.id === commentId || removed ? 'cleaned' : 'ignored',
+      status: guideRemoved || removed ? 'cleaned' : 'ignored',
     });
   });
 
