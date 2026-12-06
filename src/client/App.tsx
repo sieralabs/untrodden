@@ -32,7 +32,8 @@ export function App() {
       : undefined;
   const [screen, setScreen] = useState<Screen>('start');
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
-  const [path, setPath] = useState<readonly Cell[]>([]);
+  const [dailyPath, setDailyPath] = useState<readonly Cell[]>([]);
+  const [practicePath, setPracticePath] = useState<readonly Cell[]>([]);
   const [result, setResult] = useState<LockResult | null>(null);
   const [stats, setStats] = useState<DayStats | null>(null);
   const [error, setError] = useState('');
@@ -179,16 +180,20 @@ export function App() {
   }
 
   const board = practice ?? puzzle;
+  const path = practice ? practicePath : dailyPath;
   const valid = board ? validatePath(board, path) : false;
 
   function changePath(next: readonly Cell[]) {
-    setPath(next);
+    if (practice) {
+      setPracticePath(next);
+      if (next.length) setPracticeStart((time) => time ?? Date.now());
+      return;
+    }
+    setDailyPath(next);
     setHint(null);
     setHintError('');
     if (!next.length) return;
-    if (practice) {
-      setPracticeStart((time) => time ?? Date.now());
-    } else if (puzzle && startedAt === null && !startRequest.current) {
+    if (puzzle && startedAt === null && !startRequest.current) {
       setStartedAt(Date.now());
       startRequest.current = startRun(puzzle.date)
         .then((run) => {
@@ -222,16 +227,14 @@ export function App() {
     setPractice(selected);
     setPracticeReturn(from);
     setPracticeStart(null);
-    setPath([]);
-    setHint(null);
-    setHintError('');
+    setPracticePath([]);
     setError('');
     setScreen('play');
   }
 
   function leavePractice() {
     setPractice(null);
-    setPath([]);
+    setPracticePath([]);
     setScreen(practiceReturn);
   }
 
@@ -259,7 +262,7 @@ export function App() {
       setError('');
       if (forceReload) {
         setPuzzle(null);
-        setPath([]);
+        setDailyPath([]);
       }
       try {
         const daily = await getToday();
@@ -267,7 +270,7 @@ export function App() {
         setRefreshing(false);
         setStatsError('');
         setPuzzle(daily);
-        setPath([]);
+        setDailyPath([]);
         setStartedAt(null);
         startRequest.current = null;
         setHintUsed(false);
@@ -295,7 +298,7 @@ export function App() {
     setError('');
     if (practice) {
       setPractice(null);
-      setPath([]);
+      setPracticePath([]);
     }
     setScreen('start');
   }
@@ -545,8 +548,8 @@ export function App() {
                 )}
               </>
             }
-            hint={hint}
-            hintError={hintError}
+            hint={practice ? null : hint}
+            hintError={practice ? '' : hintError}
           />
           {error && (
             <p className="error" role="alert">

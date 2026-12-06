@@ -228,7 +228,10 @@ await test(
             finishNewStats = resolve;
           });
         }
-        if (url === '/api/archive?before=2026-12-06') return Response.json([]);
+        if (url === '/api/archive?before=2026-12-06')
+          return Response.json(['2026-12-05']);
+        if (url === '/api/archive/2026-12-05')
+          return Response.json({ ...daily, date: '2026-12-05' });
         if (url === '/api/leaderboard?date=2026-12-06')
           return Response.json({ entries: [], ownRank: null });
         throw new Error(`Unexpected request: ${url}`);
@@ -387,11 +390,27 @@ await test(
     assert.equal(cell(1, 1).getAttribute('aria-pressed'), 'false');
     boardOffset = 0;
 
+    document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!button('Archive'));
+    button('Archive').click();
+    await until(() => !!document.querySelector('.archive-day'));
+    document.querySelector<HTMLButtonElement>('.archive-day')!.click();
+    await until(() => !!button('Finish practice'));
+    cell(0, 0).click();
+    await until(() => cell(0, 0).getAttribute('aria-pressed') === 'true');
+    button('Back to archive').click();
+    await until(() => !!document.querySelector('#archive-title'));
+    document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
+    await until(() => !!button('Play'));
+    button('Play').click();
+    await until(() => !!button('Lock trail'));
+    assert.equal(cell(0, 1).getAttribute('aria-pressed'), 'true');
     for (const { row, col } of solution.slice(2)) {
       cell(row, col).click();
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     // A pointer captured before submission must not edit the locked draft.
+    const resumedBoard = document.querySelector<HTMLDivElement>('.board')!;
     cell(4, 4).dispatchEvent(
       new dom.window.PointerEvent('pointerdown', {
         ...pointer,
@@ -401,8 +420,8 @@ await test(
     );
     button('Lock trail').click();
     await until(() => !!button('Locking'));
-    board.dispatchEvent(new dom.window.PointerEvent('pointermove', pointer));
-    board.dispatchEvent(new dom.window.PointerEvent('pointerup', pointer));
+    resumedBoard.dispatchEvent(new dom.window.PointerEvent('pointermove', pointer));
+    resumedBoard.dispatchEvent(new dom.window.PointerEvent('pointerup', pointer));
     button('Locking').click();
     await until(() => !!document.querySelector('[role="alert"]'));
     assert.equal(lockRequests, 1);
