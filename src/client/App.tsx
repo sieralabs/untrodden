@@ -128,6 +128,10 @@ export function App() {
     if (forceReload || puzzle?.date !== new Date().toISOString().slice(0, 10)) {
       setLoading(true);
       setError('');
+      if (forceReload) {
+        setPuzzle(null);
+        setPath([]);
+      }
       try {
         const daily = await getToday();
         statsRequest.current++;

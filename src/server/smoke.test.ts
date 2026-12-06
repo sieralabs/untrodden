@@ -151,6 +151,7 @@ await test(
     let servedDate = daily.date;
     let serverDateOverride: string | undefined;
     let expiredSubmission = false;
+    let failNextToday = false;
     let finishOldStats: (response: Response) => void;
     let finishNewStats: (response: Response) => void;
     context.mock.method(
@@ -159,6 +160,10 @@ await test(
       async (url: string, init?: RequestInit) => {
         if (url === '/api/today') {
           todayRequests++;
+          if (failNextToday) {
+            failNextToday = false;
+            throw new Error('Offline');
+          }
           if (todayRequests === 1) throw new Error('Offline');
           servedDate =
             serverDateOverride ?? new Date().toISOString().slice(0, 10);
@@ -460,7 +465,12 @@ await test(
     }
     serverDateOverride = '2026-12-09';
     expiredSubmission = true;
+    failNextToday = true;
     button('Lock trail').click();
+    await until(() => !!button('Try again'));
+    assert.equal(document.querySelector('.board'), null);
+    assert.equal(button('Lock trail'), undefined);
+    button('Try again').click();
     await until(
       () =>
         document.querySelector('time')?.getAttribute('datetime') ===
@@ -476,7 +486,12 @@ await test(
       await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
     }
     serverDateOverride = '2026-12-10';
+    failNextToday = true;
     button('Lock trail').click();
+    await until(() => !!button('Try again'));
+    assert.equal(document.querySelector('.board'), null);
+    assert.equal(button('Lock trail'), undefined);
+    button('Try again').click();
     await until(() => !!document.querySelector('#closed-title'));
     assert.match(
       document.querySelector('#closed-title')?.textContent ?? '',
