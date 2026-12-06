@@ -1251,6 +1251,14 @@ h2 {
     padding-top: 30px;
   }
 }
+@media (max-height: 512px) and (min-width: 650px) {
+  .result-card {
+    padding-block: 4px;
+  }
+  .result-details {
+    margin-block: 2px;
+  }
+}
 @media (max-height: 512px) and (max-width: 430px) {
   .community .view-actions {
     gap: 4px;
