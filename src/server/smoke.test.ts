@@ -144,6 +144,8 @@ await test(
     let todayRequests = 0;
     let lockRequests = 0;
     let statsRequests = 0;
+    let finishOldStats: (response: Response) => void;
+    let finishNewStats: (response: Response) => void;
     context.mock.method(
       globalThis,
       'fetch',
@@ -160,7 +162,7 @@ await test(
           lockRequests++;
           assert.equal(init?.method, 'POST');
           assert.deepEqual(JSON.parse(String(init?.body)), {
-            date: daily.date,
+            date: new Date().toISOString().slice(0, 10),
             path: solution,
           });
           // Keep the request in flight to verify duplicate submissions are suppressed.
@@ -170,10 +172,17 @@ await test(
                 { error: 'Please retry your trail.' },
                 { status: 503 }
               )
-            : Response.json(result);
+            : Response.json({
+                ...result,
+                date: new Date().toISOString().slice(0, 10),
+              });
         }
         if (url === '/api/stats?date=2026-12-06') {
           statsRequests++;
+          if (statsRequests === 4)
+            return new Promise<Response>((resolve) => {
+              finishOldStats = resolve;
+            });
           if (statsRequests === 1) return Response.json({}, { status: 503 });
           return Response.json(
             statsRequests === 2
@@ -185,6 +194,11 @@ await test(
                   cellCounts: daily.grid.map((row) => row.map(() => 0)),
                 }
           );
+        }
+        if (url === '/api/stats?date=2026-12-07') {
+          return new Promise<Response>((resolve) => {
+            finishNewStats = resolve;
+          });
         }
         throw new Error(`Unexpected request: ${url}`);
       }
@@ -381,6 +395,8 @@ await test(
     );
 
     // A return after UTC midnight loads the next puzzle and clears yesterday's result.
+    button('Refresh').click();
+    await until(() => !!finishOldStats);
     document.querySelector<HTMLAnchorElement>('.wordmark')!.click();
     await until(() => !!button('View your result'));
     context.mock.timers.setTime(new Date('2026-12-07T00:00:00Z').getTime());
@@ -392,5 +408,29 @@ await test(
     );
     assert.equal(document.querySelectorAll('[aria-pressed="true"]').length, 0);
     assert.equal(lockRequests, 2);
+    for (const { row, col } of solution) {
+      cell(row, col).click();
+      await until(() => cell(row, col).getAttribute('aria-pressed') === 'true');
+    }
+    button('Lock trail').click();
+    await until(() => !!finishNewStats);
+    finishOldStats!(Response.json(stats));
+    await delay(20);
+    assert.equal(document.querySelectorAll('.heat-cell').length, 0);
+    assert.equal(button('Refreshing').disabled, true);
+    finishNewStats!(
+      Response.json({
+        ...stats,
+        date: '2026-12-07',
+        totalSolves: 0,
+        pathCounts: {},
+        cellCounts: daily.grid.map((row) => row.map(() => 0)),
+      })
+    );
+    await until(() => document.body.textContent!.includes('still untouched'));
+    assert.equal(
+      document.querySelectorAll('.heat-cell[data-level="0"]').length,
+      25
+    );
   }
 );

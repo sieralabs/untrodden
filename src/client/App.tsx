@@ -21,6 +21,7 @@ export function App() {
   const [locking, setLocking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const submitting = useRef(false);
+  const statsRequest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   async function loadToday() {
@@ -64,18 +65,22 @@ export function App() {
   }, [screen]);
 
   async function refreshStats(date: string) {
+    const request = ++statsRequest.current;
     setRefreshing(true);
     setStatsError('');
     try {
       const next = await getStats(date);
+      if (request !== statsRequest.current) return;
       if (next.date !== date) throw new Error('Different day');
       setStats(next);
     } catch {
-      setStatsError(
-        'Community trails couldn’t be loaded. Your result is safe.'
-      );
+      if (request === statsRequest.current) {
+        setStatsError(
+          'Community trails couldn’t be loaded. Your result is safe.'
+        );
+      }
     } finally {
-      setRefreshing(false);
+      if (request === statsRequest.current) setRefreshing(false);
     }
   }
 
@@ -115,7 +120,11 @@ export function App() {
       setLoading(true);
       setError('');
       try {
-        setPuzzle(await getToday());
+        const daily = await getToday();
+        statsRequest.current++;
+        setRefreshing(false);
+        setStatsError('');
+        setPuzzle(daily);
         setPath([]);
         setResult(null);
         setStats(null);
