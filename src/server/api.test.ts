@@ -185,7 +185,7 @@ await test('hint readback survives a timer write after a missing acknowledgement
   assert.deepEqual(await response.json(), trail.at(-1));
   assert.equal(wroteStart, true);
   assert.equal(watch.mock.callCount(), 2);
-  assert.deepEqual(redis.hGetAll(redisKeys.participants(date)), {
+  assert.deepEqual(redis.hGetAll(redisKeys.runParticipants(date)), {
     [alice.id]: '1',
   });
 });
@@ -218,6 +218,39 @@ await test('lock requires a timer even if a hint has already been used', async (
   const receipt = await result(submit(alice));
   assert.equal(receipt.elapsedMs, 0);
   assert.equal(receipt.hinted, true);
+});
+
+await test('an unrelated timer start does not invalidate a lock transaction', async (context) => {
+  const { board, redis, store } = await fixture();
+  const now = new Date(`${date}T12:00:00Z`).getTime();
+  await store.updateRun(date, alice.id, now);
+  const mGet = redis.mGet.bind(redis);
+  const watch = redis.watch.bind(redis);
+  const indexExpirations: number[] = [];
+  context.mock.method(redis, 'watch', async (...keys: string[]) => {
+    const transaction = await watch(...keys);
+    const expire = transaction.expire.bind(transaction);
+    return {
+      ...transaction,
+      async expire(key: string, seconds: number) {
+        if (key === redisKeys.runParticipants(date))
+          indexExpirations.push(seconds);
+        return expire();
+      },
+    };
+  });
+  let startedBob = false;
+  context.mock.method(redis, 'mGet', async (keys: string[]) => {
+    if (!startedBob && keys.includes(redisKeys.paths(date))) {
+      startedBob = true;
+      assert.equal((await store.updateRun(date, bob.id, now)).status, 'started');
+    }
+    return mGet(keys);
+  });
+  assert.equal((await store.lock(board, alice, trail, now)).status, 'locked');
+  assert.equal(startedBob, true);
+  assert.equal(redis.conflicts, 0);
+  assert.deepEqual(indexExpirations, [172800]);
 });
 
 await test('the leaderboard limits entries to ten and returns the player rank separately', async () => {

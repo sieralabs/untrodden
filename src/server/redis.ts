@@ -20,6 +20,7 @@ export const redisKeys = {
   streak: (userId: string) => `user:${userId}:streak`,
   cells: (date: string) => `day:${date}:cells`,
   participants: (date: string) => `day:${date}:participants`,
+  runParticipants: (date: string) => `day:${date}:run-participants`,
   post: (date: string) => `day:${date}:post`,
   postDate: (postId: string) => `post:${postId}:date`,
   postDeleted: (postId: string) => `post:${postId}:deleted`,
@@ -116,7 +117,7 @@ export function createGameStore(redis: RedisStorage) {
   ): Promise<RunChange> {
     const user = redisKeys.user(date, userId);
     const key = redisKeys.run(date, userId);
-    const participants = redisKeys.participants(date);
+    const participants = redisKeys.runParticipants(date);
     const prefix = hint && pathKey(hint.path);
     for (let attempt = 0; attempt < 8; attempt++) {
       const transaction = await redis.watch(user, key);
@@ -151,6 +152,7 @@ export function createGameStore(redis: RedisStorage) {
         await transaction.mSet({ [key]: encoded });
         await transaction.expire(key, (2 * dayMs) / 1000);
         await transaction.hSet(participants, { [userId]: '1' });
+        await transaction.expire(participants, (2 * dayMs) / 1000);
         const replies = await transaction.exec();
         executed = true;
         if (replies?.[0] === 'OK') return result;

@@ -48,15 +48,23 @@ export function createTriggers(
     ];
     const dayPost = redisKeys.post(date);
     const participantsKey = redisKeys.participants(date);
+    const runParticipantsKey = redisKeys.runParticipants(date);
     for (let attempt = 0; attempt < 8; attempt++) {
-      const transaction = await store.watch(dayPost, participantsKey);
+      const transaction = await store.watch(
+        dayPost,
+        participantsKey,
+        runParticipantsKey
+      );
       if ((await store.get(dayPost)) !== postId) {
         await transaction.unwatch();
         await store.del(...postKeys);
         return context.json({ status: 'cleaned' });
       }
 
-      const participants = await store.hKeys(participantsKey);
+      const participants = new Set([
+        ...(await store.hKeys(participantsKey)),
+        ...(await store.hKeys(runParticipantsKey)),
+      ]);
       await transaction.multi();
       await transaction.del(
         ...postKeys,
@@ -67,7 +75,8 @@ export function createTriggers(
         redisKeys.cells(date),
         redisKeys.leaderboard(date),
         participantsKey,
-        ...participants.flatMap((userId) => [
+        runParticipantsKey,
+        ...[...participants].flatMap((userId) => [
           redisKeys.user(date, userId),
           redisKeys.run(date, userId),
         ])

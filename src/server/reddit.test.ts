@@ -341,6 +341,8 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
   await store.mSet(Object.fromEntries(daily.map((key) => [key, 'stored'])));
   await store.hSet(redisKeys.participants(date), {
     [userId]: '1',
+  });
+  await store.hSet(redisKeys.runParticipants(date), {
     [unfinishedPlayer]: '1',
   });
   await store.hSet(redisKeys.shares(postId), { [shareId]: userId });
@@ -372,6 +374,7 @@ await test('post deletion removes indexed daily data, leaving unrelated data and
     assert.equal(await store.get(key), undefined, key);
   }
   assert.deepEqual(await store.hKeys(redisKeys.participants(date)), []);
+  assert.deepEqual(await store.hKeys(redisKeys.runParticipants(date)), []);
   assert.deepEqual(await store.hKeys(redisKeys.shares(postId)), []);
   assert.equal(await store.get(redisKeys.streak(userId)), '3');
   assert.equal(await store.get(redisKeys.puzzle(otherDate)), 'other puzzle');
