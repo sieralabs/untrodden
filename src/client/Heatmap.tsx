@@ -11,7 +11,7 @@ export function Heatmap({
 }) {
   const cells = new Set(pathKey.split(';'));
   const maximum = Math.max(1, ...stats.cellCounts.flat());
-  const colors = ['#f3eddf', '#d8e2c7', '#a2b78d', '#67835b', '#244936'];
+  const colors = ['#f3eddf', '#d8e2c7', '#a2b78d', '#617b55', '#244936'];
   return (
     <figure className="heatmap-figure">
       <div
