@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/7e108454-e19e-4f8f-9902-5b450f94e0de
 <p>A daily 5×5 path-sum puzzle that lives inside Reddit posts. One target, many valid trails — the rarer your trail, the higher your score.</p>
 
 <p>
-  <a href="https://www.reddit.com/r/untrodden_puzzle/"><img src="https://img.shields.io/badge/Play_Live-r%2Funtrodden__puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Play Live on Reddit" /></a>
+  <a href="https://www.reddit.com/r/untrodden_game/"><img src="https://img.shields.io/badge/Play_Live-r%2Funtrodden__game-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Play Live on Reddit" /></a>
   <a href="https://youtu.be/zx5oWTGJU9I"><img src="https://img.shields.io/badge/Demo-37s_Walkthrough-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo Video" /></a>
   <a href="https://developers.reddit.com/apps/untrodden-puzzle"><img src="https://img.shields.io/badge/Devvit_App-untrodden--puzzle-FF4500?style=for-the-badge&logo=reddit&logoColor=white" alt="Devvit App" /></a>
 </p>
@@ -67,7 +67,7 @@ Most daily puzzles have one answer. UNTRODDEN has many — and that changes the 
 
 ## How to play
 
-1. Open the day's post in r/untrodden_puzzle.
+1. Open the day's post in r/untrodden_game.
 2. Drag (or tap) adjacent cells — up, down, left, or right — from **START** (top-left) to **SUMMIT** (bottom-right), without revisiting a cell.
 3. The numbers on your trail must add up to the day's **target** exactly.
 4. Tap **Lock trail**. Your rarity score, discoverer credit, streak, and trail frequency appear, along with the community heatmap.
@@ -93,11 +93,11 @@ The timer starts when you select your first cell. If you get stuck, one hint per
 
 | Surface | URL | Purpose |
 | :--- | :--- | :--- |
-| **Play live** | [r/untrodden_puzzle](https://www.reddit.com/r/untrodden_puzzle/) | The public community — the current daily post is pinned there |
+| **Play live** | [r/untrodden_game](https://www.reddit.com/r/untrodden_game/) | The public community — the current daily post is pinned there |
 | **Demo video** | [youtu.be/zx5oWTGJU9I](https://youtu.be/zx5oWTGJU9I) | 37-second walkthrough: drag to the summit, rarity 100/100, heatmap |
-| **Demo post (6 Dec 2026)** | [r/untrodden_puzzle — Daily Trail for 2026-12-06](https://www.reddit.com/r/untrodden_puzzle/comments/1ye93cr/untrodden_daily_trail_for_20261206/) | The submission demo post, featured in the video (dated — older posts show a closed-day notice) |
+| **Demo post (7 Dec 2026)** | [r/untrodden_game — Daily Trail for 2026-12-07](https://www.reddit.com/r/untrodden_game/comments/1yevvws/untrodden_daily_trail_for_20261207/) | The submission demo post, featured in the video (dated — older posts show a closed-day notice) |
 | **Devvit app** | [developers.reddit.com/apps/untrodden-puzzle](https://developers.reddit.com/apps/untrodden-puzzle) | The app listing (private — upload + playtest only, not published) |
-| **Subreddit** | [r/untrodden_puzzle](https://www.reddit.com/r/untrodden_puzzle/) | The public demo community |
+| **Subreddit** | [r/untrodden_game](https://www.reddit.com/r/untrodden_game/) | The public demo community |
 
 *Built for the Reddit Game of the Day Hackathon — $35,000 prize pool, Best Daily Game $15,000. Submissions close 9 Dec 2026, 09:00 WIB.*
 
